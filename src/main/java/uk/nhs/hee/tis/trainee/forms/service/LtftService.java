@@ -42,6 +42,7 @@ import jakarta.validation.Validator;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.AbstractMap.SimpleEntry;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -102,6 +103,8 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
 
   protected static final String FORM_ATTRIBUTE_FORM_STATUS = "status.current.state";
   protected static final String FORM_ATTRIBUTE_TPD_STATUS = "content.discussions.tpdStatus";
+  protected static final String FORM_ATTRIBUTE_PM_DBC =
+      "content.programmeMembership.designatedBodyCode";
 
   private static final String FORM_OBJECT_NAME = "LtftForm";
   private static final String METHOD_UPDATE_STATUS = "updateStatus";
@@ -888,7 +891,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
       Query query = new Query(
           Criteria.where("content.programmeMembership.programmeNumber").in(programmes));
       filteredDbcs = mongoTemplate.findDistinct(
-          query, "content.programmeMembership.designatedBodyCode",
+          query, FORM_ATTRIBUTE_PM_DBC,
           LtftForm.class, String.class);
     } else {
       filteredDbcs = adminIdentity.getGroups().stream().toList();
@@ -1289,11 +1292,10 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
       query = new Query().with(pageable);
     }
 
-    // Restrict results based on the admin's role.
-    query.addCriteria(buildAdminAccessCriteria());
-
     // Remove DRAFT applications from the result using the submitted timestamp.
     query.addCriteria(Criteria.where("status.submitted").ne(null));
+
+    List<Criteria> dbcFilters = new ArrayList<>();
 
     // Translate user-supplied filter fields and add them to the query
     filterParams.entrySet().stream()
@@ -1305,6 +1307,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
             case "assignedAdmin.email" -> "status.current.assignedAdmin.email";
             case "assignedReviewer.name" -> "status.current.assignedReviewer.name";
             case "assignedReviewer.email" -> "status.current.assignedReviewer.email";
+            case "designatedBodyCode" -> FORM_ATTRIBUTE_PM_DBC;
             case "personalDetails.forenames" -> "content.personalDetails.forenames";
             case "personalDetails.gdcNumber" -> "content.personalDetails.gdcNumber";
             case "personalDetails.gmcNumber" -> "content.personalDetails.gmcNumber";
@@ -1323,13 +1326,22 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
           String key = e.getKey();
           String value = e.getValue();
 
-          if (value.contains(",")) {
-            String[] values = value.split(",");
-            query.addCriteria(Criteria.where(key).in((Object[]) values));
+          Criteria criteria = value.contains(",")
+              ? Criteria.where(key).in((Object[]) value.split(","))
+              : Criteria.where(key).is(value);
+
+          if (FORM_ATTRIBUTE_PM_DBC.equals(key)) {
+            dbcFilters.add(criteria);
           } else {
-            query.addCriteria(Criteria.where(key).is(value));
+            query.addCriteria(criteria);
           }
         });
+
+    // Restrict results based on the admin's role.
+    Criteria accessCriteria = buildAdminAccessCriteria();
+    query.addCriteria(dbcFilters.isEmpty() ? accessCriteria
+        : new Criteria().andOperator(accessCriteria, dbcFilters.get(0)));
+
     return query;
   }
 
@@ -1452,7 +1464,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
       log.warn("Admin {} has no programme or DBC assigned, denying access.",
           adminIdentity.getEmail());
     }
-    return Criteria.where("content.programmeMembership.designatedBodyCode").in(dbcs);
+    return Criteria.where(FORM_ATTRIBUTE_PM_DBC).in(dbcs);
   }
 
   /**

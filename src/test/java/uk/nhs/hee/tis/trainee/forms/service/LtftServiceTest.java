@@ -22,6 +22,7 @@
 package uk.nhs.hee.tis.trainee.forms.service;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
@@ -74,6 +75,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -584,6 +586,113 @@ class LtftServiceTest {
 
     String status = queryObject.getString("status.current.state");
     assertThat("Unexpected filter value.", status, is("filterValue2"));
+  }
+
+  @Test
+  void shouldApplyDbcUserFilterAlongsideDbcAccessWhenCountingAdminLtfts() {
+    service.getAdminLtftCount(Map.of("designatedBodyCode", "dbc1"));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    assertThat("Unexpected filter count.", queryObject.keySet(), hasSize(2));
+
+    List<Document> conditions = queryObject.getList("$and", Document.class);
+    assertThat("Unexpected condition count.", conditions, hasSize(2));
+
+    String dbcField = "content.programmeMembership.designatedBodyCode";
+    Collection<String> access = conditions.get(0).get(dbcField, Document.class)
+        .get("$in", Collection.class);
+    assertThat("Unexpected access DBCs.", access, hasItem(ADMIN_GROUP));
+    assertThat("Unexpected user DBC.", conditions.get(1).getString(dbcField), is("dbc1"));
+  }
+
+  @Test
+  void shouldApplyMultiValueDbcUserFilterWhenCountingAdminLtfts() {
+    service.getAdminLtftCount(Map.of("designatedBodyCode", "dbc1,dbc2"));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    List<Document> conditions = queryObject.getList("$and", Document.class);
+    assertThat("Unexpected condition count.", conditions, hasSize(2));
+
+    Collection<String> user = conditions.get(1)
+        .get("content.programmeMembership.designatedBodyCode", Document.class)
+        .get("$in", Collection.class);
+    assertThat("Unexpected user DBCs.", user, hasItems("dbc1", "dbc2"));
+    assertThat("Unexpected user DBC count.", user, hasSize(2));
+  }
+
+  @Test
+  void shouldApplyDbcUserFilterAlongsideProgrammeAccessWhenCountingAdminLtfts() {
+    adminIdentity.setProgrammes(Set.of(ADMIN_PROGRAMME));
+
+    service.getAdminLtftCount(Map.of("designatedBodyCode", "dbc1"));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    List<Document> conditions = queryObject.getList("$and", Document.class);
+    assertThat("Unexpected condition count.", conditions, hasSize(2));
+
+    Collection<String> programmes = conditions.get(0)
+        .get("content.programmeMembership.programmeNumber", Document.class)
+        .get("$in", Collection.class);
+    assertThat("Unexpected programmes.", programmes, hasItem(ADMIN_PROGRAMME));
+    assertThat("Unexpected DBC.",
+        conditions.get(1).getString("content.programmeMembership.designatedBodyCode"),
+        is("dbc1"));
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  void shouldNotApplyDbcUserFilterWhenBlankWhenCountingAdminLtfts(String filterValue) {
+    Map<String, String> filterParams = new HashMap<>();
+    filterParams.put("designatedBodyCode", filterValue);
+    service.getAdminLtftCount(filterParams);
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    assertThat("Unexpected filter keys.", queryObject.keySet(),
+        not(hasItem("$and")));
+    assertThat("Unexpected filter count.", queryObject.keySet(), hasSize(2));
+  }
+
+  @Test
+  void shouldApplyDbcUserFilterWithDbcAccessWhenGettingAdminLtftSummaries() {
+    service.getAdminLtftSummaries(Map.of("designatedBodyCode", "dbc1,dbc2"),
+        PageRequest.of(1, 1));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).find(queryCaptor.capture(), eq(LtftForm.class));
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    String dbcField = "content.programmeMembership.designatedBodyCode";
+
+    queryCaptor.getAllValues().forEach(query -> {
+      Document queryObject = query.getQueryObject();
+
+      // status.submitted (draft exclusion) and $and (access + user DBC filters).
+      assertThat("Unexpected filter keys.", queryObject.keySet(),
+          containsInAnyOrder("status.submitted", "$and"));
+
+      List<Document> conditions = queryObject.getList("$and", Document.class);
+      assertThat("Unexpected condition count.", conditions, hasSize(2));
+
+      Collection<String> access = conditions.get(0).get(dbcField, Document.class)
+          .get("$in", Collection.class);
+      Collection<?> user = conditions.get(1).get(dbcField, Document.class)
+          .get("$in", Collection.class);
+
+      assertThat("Unexpected access DBCs.", access, hasItem(ADMIN_GROUP));
+      assertThat("Unexpected user DBCs.", user, containsInAnyOrder("dbc1", "dbc2"));
+    });
   }
 
   @ParameterizedTest
