@@ -42,9 +42,6 @@ application:
 features:
   formr-partb:
     covid-declaration: ${FEATURE_FORMR_PARTB_COVID_DECLARATION:false}
-  ltft:
-    # TODO: TEMPORARY - remove once trainee-ui testing is complete.
-    bypass-programme-check: ${FEATURE_LTFT_BYPASS_PROGRAMME_CHECK:false}
 
 logging:
   level:
