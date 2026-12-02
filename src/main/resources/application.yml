@@ -19,18 +19,18 @@ application:
   review-workflows:
     "1-1RSSQ6R": # Thames Valley
       - label: "Application Check"
-        enabled: true
+        enabled: false
       - label: "Eligibility Review"
-        enabled: true
+        enabled: false
       - label: "Programme Team Review"
-        enabled: true
+        enabled: false
     "1-1RUZUSF": # Wessex
       - label: "Application Check"
-        enabled: true
+        enabled: false
       - label: "Eligibility Review"
-        enabled: true
+        enabled: false
       - label: "Programme Team Review"
-        enabled: true
+        enabled: false
   schedules:
     publish-all-formr-partas: "-"
     publish-all-formr-partbs: "-"
@@ -42,6 +42,9 @@ application:
 features:
   formr-partb:
     covid-declaration: ${FEATURE_FORMR_PARTB_COVID_DECLARATION:false}
+  ltft:
+    # TODO: TEMPORARY - remove once trainee-ui testing is complete.
+    bypass-programme-check: ${FEATURE_LTFT_BYPASS_PROGRAMME_CHECK:false}
 
 logging:
   level:
