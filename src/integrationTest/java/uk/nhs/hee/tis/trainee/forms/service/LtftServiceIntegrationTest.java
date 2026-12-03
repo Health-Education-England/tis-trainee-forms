@@ -1110,16 +1110,23 @@ class LtftServiceIntegrationTest {
 
   @ParameterizedTest
   @EnumSource(value = LifecycleState.class, names = {"APPROVED", "REJECTED"})
-  void shouldDenyTerminalTransitionWhenFormIsAtDisabledStageInAllDisabledDbc(
-      LifecycleState targetState) {
-    // Form is in-flight at the disabled stage — must advance to "Review complete" first.
+  void shouldAllowTerminalTransitionWhenFormIsAtDisabledStageInAllDisabledDbc(
+      LifecycleState targetState) throws MethodArgumentNotValidException {
+    // Form is in-flight at a disabled stage, but the DBC has no enabled stages so it is treated
+    // as having no review workflow — terminal transitions are permitted directly.
     adminIdentity.setGroups(Set.of(DBC_ALL_DISABLED));
 
     LtftForm form = savedUnderReviewFormWithReviewStage(DBC_ALL_DISABLED, 0, "Disabled Stage");
 
-    assertThrows(MethodArgumentNotValidException.class,
-        () -> service.updateStatusAsAdmin(form.getId(), targetState, null),
-        "Expected terminal transition to be denied from disabled stage.");
+    // Provide a reason; required for REJECTED, harmless for APPROVED.
+    LftfStatusInfoDetailDto detail = new LftfStatusInfoDetailDto("workflow disabled", null);
+
+    Optional<LtftFormDto> result = service.updateStatusAsAdmin(form.getId(), targetState, detail);
+
+    assertThat("Unexpected result presence.", result.isPresent(), is(true));
+    assertThat("Unexpected state.", result.get().status().current().state(), is(targetState));
+    assertThat("Unexpected review stage after transition.",
+        result.get().status().current().reviewStage(), nullValue());
   }
 
   @Test
