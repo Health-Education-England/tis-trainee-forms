@@ -19,18 +19,18 @@ application:
   review-workflows:
     "1-1RSSQ6R": # Thames Valley
       - label: "Application Check"
-        enabled: true
+        enabled: false
       - label: "Eligibility Review"
-        enabled: true
+        enabled: false
       - label: "Programme Team Review"
-        enabled: true
+        enabled: false
     "1-1RUZUSF": # Wessex
       - label: "Application Check"
-        enabled: true
+        enabled: false
       - label: "Eligibility Review"
-        enabled: true
+        enabled: false
       - label: "Programme Team Review"
-        enabled: true
+        enabled: false
   schedules:
     publish-all-formr-partas: "-"
     publish-all-formr-partbs: "-"
