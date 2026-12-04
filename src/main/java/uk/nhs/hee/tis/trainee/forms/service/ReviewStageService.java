@@ -270,8 +270,10 @@ public class ReviewStageService {
    * states (APPROVED, REJECTED) require the form to be at the implicit terminal stage, i.e. past
    * all configured stages.
    *
-   * <p>If no workflow is configured for the form's DBC, or the form has no current review stage
-   * (e.g. it was submitted after all stages were disabled), the transition is always permitted.
+   * <p>If no <em>enabled</em> workflow is configured for the form's DBC (no stages, or all stages
+   * disabled), or the form has no current review stage (e.g. it was submitted after all stages
+   * were disabled), the transition is always permitted. This ensures forms that were in-flight at
+   * a stage when the entire workflow was disabled are not left unable to be approved/rejected.
    *
    * @param form The form to check.
    * @param targetState The lifecycle state the form is being transitioned to.
@@ -285,7 +287,9 @@ public class ReviewStageService {
     String dbc = getDesignatedBodyCode(form);
     List<StateStage> stages = getConfiguredStages(dbc);
 
-    if (stages.isEmpty()) {
+    if (stages.stream().noneMatch(StateStage::enabled)) {
+      log.debug("No enabled review workflow for DBC '{}'; allowing transition of form {} to {}.",
+          dbc, form.getId(), targetState);
       return true;
     }
 

@@ -655,17 +655,30 @@ class ReviewStageServiceTest {
 
   @ParameterizedTest
   @EnumSource(value = LifecycleState.class, names = {"APPROVED", "REJECTED"})
-  void shouldDenyTerminalTransitionWhenAllStagesDisabledButFormIsAtDisabledStage(
+  void shouldAllowTerminalTransitionWhenAllStagesDisabledButFormIsAtDisabledStage(
       LifecycleState targetState) {
     workflowProperties.setReviewWorkflows(Map.of(DBC, List.of(
         disabledStage("Triage"), disabledStage("Manager Review"))));
 
-    // Form was in-flight when stage was disabled — must advance to terminal first.
+    // Form was in-flight when the whole workflow was disabled — DBC has no active workflow.
+    LtftForm form = formAtReviewStage(DBC, 0, "Triage");
+
+    assertTrue(service.canTransitionToLifecycleState(form, targetState),
+        "Expected terminal transition allowed when all stages are disabled.");
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = LifecycleState.class, names = {"APPROVED", "REJECTED"})
+  void shouldDenyTerminalTransitionFromDisabledStageWhenLaterStageEnabled(
+      LifecycleState targetState) {
+    workflowProperties.setReviewWorkflows(Map.of(DBC, List.of(
+        disabledStage("Triage"), stage("Manager Review"))));
+
+    // Form was in-flight at a disabled stage, but the workflow is still active.
     LtftForm form = formAtReviewStage(DBC, 0, "Triage");
 
     assertFalse(service.canTransitionToLifecycleState(form, targetState),
-        "Expected terminal transition denied from disabled stage "
-            + "(must advance to terminal stage first).");
+        "Expected terminal transition denied while an enabled stage remains.");
   }
 
   @ParameterizedTest
