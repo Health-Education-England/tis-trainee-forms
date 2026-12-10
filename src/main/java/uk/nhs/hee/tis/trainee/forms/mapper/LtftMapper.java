@@ -45,6 +45,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftAdminSummaryDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftAdminSummaryDto.LtftAdminPersonalDetailsDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftFormDto;
+import uk.nhs.hee.tis.trainee.forms.dto.LtftFormDto.StatusDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftFormDto.StatusDto.LftfStatusInfoDetailDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftFormDto.StatusDto.StatusInfoDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftReviewOutcomeDetailsDto;
@@ -54,6 +55,7 @@ import uk.nhs.hee.tis.trainee.forms.dto.PersonDto;
 import uk.nhs.hee.tis.trainee.forms.dto.PersonalDetailsDto;
 import uk.nhs.hee.tis.trainee.forms.dto.enumeration.EmailValidityType;
 import uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState;
+import uk.nhs.hee.tis.trainee.forms.model.AbstractAuditedForm.Status;
 import uk.nhs.hee.tis.trainee.forms.model.AbstractAuditedForm.Status.StatusDetail;
 import uk.nhs.hee.tis.trainee.forms.model.AbstractAuditedForm.Status.StatusInfo;
 import uk.nhs.hee.tis.trainee.forms.model.LtftForm;
@@ -99,7 +101,6 @@ public abstract class LtftMapper implements FormMapper<LtftForm, LtftFormDto>,
   @Mapping(target = "tpd.email", source = "content.discussions.tpdEmail")
   @Mapping(target = "tpd.emailStatus", source = "content.tpdEmailValidity")
   @Mapping(target = "status", source = "status.current.state")
-  @Mapping(target = "reviewStage", source = "status.current.reviewStage.label")
   @Mapping(target = "assignedAdmin.name", source = "status.current.assignedAdmin.name")
   @Mapping(target = "assignedAdmin.email", source = "status.current.assignedAdmin.email")
   @Mapping(target = "assignedAdmin.role", ignore = true)
@@ -189,6 +190,16 @@ public abstract class LtftMapper implements FormMapper<LtftForm, LtftFormDto>,
    * @return The equivalent Person entity.
    */
   public abstract Person toEntity(PersonDto dto);
+
+  /**
+   * Convert a {@link Status} to a {@link StatusDto}. Review stages have been retired, so the
+   * current review stage is never exposed. Historical entries retain their recorded review stage.
+   *
+   * @param status The status to convert.
+   * @return The equivalent status DTO.
+   */
+  @Mapping(target = "current.reviewStage", ignore = true)
+  abstract StatusDto toStatusDto(Status status);
 
   /**
    * Convert a {@link StatusInfoDto} to a {@link StatusInfo}. The responsible role is derived by

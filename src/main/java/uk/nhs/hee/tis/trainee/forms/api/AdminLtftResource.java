@@ -66,7 +66,6 @@ import uk.nhs.hee.tis.trainee.forms.dto.LtftFormDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftFormDto.StatusDto.LftfStatusInfoDetailDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftReviewOutcomeDto;
 import uk.nhs.hee.tis.trainee.forms.dto.PersonDto;
-import uk.nhs.hee.tis.trainee.forms.dto.ReviewWorkflowDto;
 import uk.nhs.hee.tis.trainee.forms.service.LtftService;
 import uk.nhs.hee.tis.trainee.forms.service.PdfService;
 
@@ -164,18 +163,6 @@ public class AdminLtftResource {
   }
 
   /**
-   * Get a deduplicated set of review stage labels for the admin's local office DBCs. Includes all
-   * enabled stages plus any disabled stages that currently have LTFT forms in them.
-   *
-   * @return A set of deduplicated review stage labels.
-   */
-  @GetMapping("/review-stages")
-  ResponseEntity<Set<String>> getReviewStages() {
-    Set<String> stages = service.getReviewStageLabels();
-    return ResponseEntity.ok(stages);
-  }
-
-  /**
    * Patch the contents of an LTFT with a particular ID associated with the admin's local office.
    *
    * @param id        The ID of the form.
@@ -255,33 +242,6 @@ public class AdminLtftResource {
       @Valid @RequestBody LtftReviewOutcomeDto reviewOutcome)
       throws MethodArgumentNotValidException {
     return ResponseEntity.of(service.recordReviewOutcome(id, reviewOutcome));
-  }
-
-  /**
-   * Get the review workflow state for the form with the given ID.
-   *
-   * @param id The ID of the form.
-   * @return The review workflow DTO, or 404 if the form was not found for the admin's local office.
-   */
-  @GetMapping("/{id}/review-workflow")
-  ResponseEntity<ReviewWorkflowDto> getReviewWorkflow(@PathVariable UUID id) {
-    return ResponseEntity.of(service.getReviewWorkflow(id));
-  }
-
-  /**
-   * Advance the review stage of the form with the given ID.
-   *
-   * @param id     The ID of the form to advance.
-   * @param detail Optional detail to record alongside the stage change.
-   * @return The updated form, or 404 if not found / 400 if advancement is not permitted.
-   * @throws MethodArgumentNotValidException When the form is not UNDER_REVIEW or is at the final
-   *                                         review stage.
-   */
-  @PutMapping("/{id}/review-stage/advance")
-  ResponseEntity<LtftFormDto> advanceReviewStage(@PathVariable UUID id,
-      @RequestBody(required = false) LftfStatusInfoDetailDto detail)
-      throws MethodArgumentNotValidException {
-    return ResponseEntity.of(service.advanceReviewStage(id, detail));
   }
 
   /**

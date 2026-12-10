@@ -165,7 +165,7 @@ class WithdrawLegacyLtftTest {
     form.setId(UUID.randomUUID());
     form.setFormRef(formRef);
     form.setRevision(revision);
-    form.setLifecycleState(state, null, Person.builder().name("Test").build(), revision, null);
+    form.setLifecycleState(state, null, Person.builder().name("Test").build(), revision);
     return form;
   }
 }

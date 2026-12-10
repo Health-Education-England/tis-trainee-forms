@@ -135,11 +135,6 @@ class AdminLtftResourceIntegrationTest {
   private static final String DBC_1 = "1-abc123";
   private static final String DBC_2 = "1-yxz789";
 
-  // DBCs matching review-workflow config in application-test.yml (test-specific)
-  private static final String DBC_THREE_STAGES = "TEST-DBC-3-STAGES";
-  private static final String DBC_ONE_STAGE = "TEST-DBC-1-STAGE";
-  private static final String DBC_DISABLED = "TEST-DBC-DISABLED";
-
   private static final List<CctCalculatedChange> CCT_CHANGES = List.of(
       CctCalculatedChange.builder()
           .type("LTFT")
@@ -196,8 +191,6 @@ class AdminLtftResourceIntegrationTest {
       PUT | /api/admin/ltft/123/reject
       PUT | /api/admin/ltft/123/unsubmit
       GET | /api/admin/ltft/count
-      GET | /api/admin/ltft/123/review-workflow
-      PUT | /api/admin/ltft/123/review-stage/advance
       PUT | /api/admin/ltft/123/start-review
       POST | /api/admin/ltft/123/review
       """)
@@ -224,8 +217,6 @@ class AdminLtftResourceIntegrationTest {
       PUT   | /api/admin/ltft/123/reject
       PUT   | /api/admin/ltft/123/unsubmit
       GET   | /api/admin/ltft/count
-      GET   | /api/admin/ltft/123/review-workflow
-      PUT   | /api/admin/ltft/123/review-stage/advance
       PUT   | /api/admin/ltft/123/start-review
       POST  | /api/admin/ltft/123/review
       """)
@@ -246,8 +237,6 @@ class AdminLtftResourceIntegrationTest {
       PUT   | /api/admin/ltft/123/reject
       PUT   | /api/admin/ltft/123/unsubmit
       GET   | /api/admin/ltft/count
-      GET   | /api/admin/ltft/123/review-workflow
-      PUT   | /api/admin/ltft/123/review-stage/advance
       PUT   | /api/admin/ltft/123/start-review
       POST  | /api/admin/ltft/123/review
       """)
@@ -290,8 +279,6 @@ class AdminLtftResourceIntegrationTest {
       PUT   | /api/admin/ltft/123/approve
       PUT   | /api/admin/ltft/123/reject
       PUT   | /api/admin/ltft/123/unsubmit
-      GET   | /api/admin/ltft/123/review-workflow
-      PUT   | /api/admin/ltft/123/review-stage/advance
       PUT   | /api/admin/ltft/123/start-review
       POST  | /api/admin/ltft/123/review
       """)
@@ -414,8 +401,6 @@ class AdminLtftResourceIntegrationTest {
       PUT | /api/admin/ltft/{id}/approve
       PUT | /api/admin/ltft/{id}/reject
       PUT | /api/admin/ltft/{id}/unsubmit
-      GET | /api/admin/ltft/{id}/review-workflow
-      PUT | /api/admin/ltft/{id}/review-stage/advance
       """)
   void shouldReturnNotFoundWhenFormIdNotFound(HttpMethod method, String uriTemplate)
       throws Exception {
@@ -452,8 +437,6 @@ class AdminLtftResourceIntegrationTest {
       PUT | /api/admin/ltft/{id}/approve
       PUT | /api/admin/ltft/{id}/reject
       PUT | /api/admin/ltft/{id}/unsubmit
-      GET | /api/admin/ltft/{id}/review-workflow
-      PUT | /api/admin/ltft/{id}/review-stage/advance
       """)
   void shouldReturnNotFoundWhenLtftDoesNotMatchDbc(HttpMethod method, String uriTemplate)
       throws Exception {
@@ -880,7 +863,7 @@ class AdminLtftResourceIntegrationTest {
         .andExpect(jsonPath("$.content[0].tpd.email", is("tpd@example.com")))
         .andExpect(jsonPath("$.content[0].tpd.emailStatus", is("VALID")))
         .andExpect(jsonPath("$.content[0].status", is(SUBMITTED.name())))
-        .andExpect(jsonPath("$.content[0].reviewStage", nullValue()))
+        .andExpect(jsonPath("$.content[0].reviewStage").doesNotExist())
         .andExpect(jsonPath("$.content[0].assignedAdmin.name", is("Ad Min")))
         .andExpect(jsonPath("$.content[0].assignedAdmin.email", is("ad.min@example.com")))
         .andExpect(jsonPath("$.content[0].assignedAdmin.role").doesNotExist())
@@ -896,7 +879,7 @@ class AdminLtftResourceIntegrationTest {
   }
 
   @Test
-  void shouldReturnReviewStageLabelInSummaryWhenFormHasReviewStage() throws Exception {
+  void shouldNotReturnReviewStageInSummaryWhenFormHasLegacyReviewStage() throws Exception {
     LtftForm form = createUnderReviewFormWithReviewStage(DBC_1, 1, "Manager Review");
     template.insert(form);
 
@@ -908,7 +891,7 @@ class AdminLtftResourceIntegrationTest {
         .andExpect(jsonPath("$.content", hasSize(1)))
         .andExpect(jsonPath("$.content[0].id", is(form.getId().toString())))
         .andExpect(jsonPath("$.content[0].status", is(UNDER_REVIEW.name())))
-        .andExpect(jsonPath("$.content[0].reviewStage", is("Manager Review")));
+        .andExpect(jsonPath("$.content[0].reviewStage").doesNotExist());
   }
 
   @ParameterizedTest
@@ -1105,7 +1088,7 @@ class AdminLtftResourceIntegrationTest {
   }
 
   @Test
-  void shouldCountOnlyLtftsWithMatchingReviewStageFilter() throws Exception {
+  void shouldIgnoreReviewStageFilterWhenCountingLtfts() throws Exception {
     template.insert(createUnderReviewFormWithReviewStage(DBC_1, 0, "Stage One"));
     template.insert(createUnderReviewFormWithReviewStage(DBC_1, 1, "Stage Two"));
     template.insert(createUnderReviewFormWithReviewStage(DBC_1, 0, "Stage One"));
@@ -1116,27 +1099,12 @@ class AdminLtftResourceIntegrationTest {
             .param("reviewStage", "Stage One"))
         .andExpect(status().isOk())
         .andExpect(content().contentType(MediaType.TEXT_PLAIN))
-        .andExpect(content().string("2"));
+        .andExpect(content().string("4"));
   }
 
   @Test
-  void shouldCountLtftsWithMultipleReviewStageFilters() throws Exception {
+  void shouldIgnoreReviewStageFilterWhenGettingSummaries() throws Exception {
     template.insert(createUnderReviewFormWithReviewStage(DBC_1, 0, "Stage One"));
-    template.insert(createUnderReviewFormWithReviewStage(DBC_1, 1, "Stage Two"));
-    template.insert(createUnderReviewFormWithReviewStage(DBC_1, 2, "Stage Three"));
-
-    mockMvc.perform(get("/api/admin/ltft/count")
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
-            .param("reviewStage", "Stage One,Stage Three"))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(MediaType.TEXT_PLAIN))
-        .andExpect(content().string("2"));
-  }
-
-  @Test
-  void shouldReturnSummariesWithMatchingReviewStageFilter() throws Exception {
-    LtftForm stageOneForm = createUnderReviewFormWithReviewStage(DBC_1, 0, "Stage One");
-    template.insert(stageOneForm);
     template.insert(createUnderReviewFormWithReviewStage(DBC_1, 1, "Stage Two"));
     template.insert(createUnderReviewFormWithReviewStage(DBC_1, 2, "Stage Three"));
 
@@ -1146,23 +1114,7 @@ class AdminLtftResourceIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(content().contentType(APPLICATION_JSON))
         .andExpect(jsonPath("$.content").isArray())
-        .andExpect(jsonPath("$.content", hasSize(1)))
-        .andExpect(jsonPath("$.content[0].id", is(stageOneForm.getId().toString())));
-  }
-
-  @Test
-  void shouldReturnSummariesWithMultipleReviewStageFilters() throws Exception {
-    template.insert(createUnderReviewFormWithReviewStage(DBC_1, 0, "Stage One"));
-    template.insert(createUnderReviewFormWithReviewStage(DBC_1, 1, "Stage Two"));
-    template.insert(createUnderReviewFormWithReviewStage(DBC_1, 2, "Stage Three"));
-
-    mockMvc.perform(get("/api/admin/ltft")
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
-            .param("reviewStage", "Stage One,Stage Two"))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$.content").isArray())
-        .andExpect(jsonPath("$.content", hasSize(2)));
+        .andExpect(jsonPath("$.content", hasSize(3)));
   }
 
   @ParameterizedTest
@@ -2616,7 +2568,7 @@ class AdminLtftResourceIntegrationTest {
   }
 
   @Test
-  void shouldRetainReviewStageWhenAssigningAdmin() throws Exception {
+  void shouldClearLegacyReviewStageWhenAssigningAdmin() throws Exception {
     LtftForm form = template.insert(
         createUnderReviewFormWithReviewStage(DBC_1, 1, "Manager Review"));
 
@@ -2633,8 +2585,7 @@ class AdminLtftResourceIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status.current.state", is(UNDER_REVIEW.toString())))
         .andExpect(jsonPath("$.status.current.assignedAdmin.name", is("Ad min")))
-        .andExpect(jsonPath("$.status.current.reviewStage.index", is(1)))
-        .andExpect(jsonPath("$.status.current.reviewStage.label", is("Manager Review")))
+        .andExpect(jsonPath("$.status.current.reviewStage").doesNotExist())
         .andExpect(jsonPath("$.status.history[0].reviewStage.index", is(1)))
         .andExpect(jsonPath("$.status.history[0].reviewStage.label", is("Manager Review")));
   }
@@ -2667,7 +2618,7 @@ class AdminLtftResourceIntegrationTest {
   }
 
   @Test
-  void shouldRetainReviewStageWhenAssigningReviewer() throws Exception {
+  void shouldClearLegacyReviewStageWhenAssigningReviewer() throws Exception {
     LtftForm form = template.insert(
         createUnderReviewFormWithReviewStage(DBC_1, 1, "Manager Review"));
 
@@ -2684,255 +2635,9 @@ class AdminLtftResourceIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status.current.state", is(UNDER_REVIEW.toString())))
         .andExpect(jsonPath("$.status.current.assignedReviewer.name", is("Re Viewer")))
-        .andExpect(jsonPath("$.status.current.reviewStage.index", is(1)))
-        .andExpect(jsonPath("$.status.current.reviewStage.label", is("Manager Review")))
+        .andExpect(jsonPath("$.status.current.reviewStage").doesNotExist())
         .andExpect(jsonPath("$.status.history[0].reviewStage.index", is(1)))
         .andExpect(jsonPath("$.status.history[0].reviewStage.label", is("Manager Review")));
-  }
-  // -- GET /{id}/review-workflow --
-
-  @Test
-  void shouldReturnReviewWorkflowWithEmptyStagesWhenDbcHasNoConfiguredWorkflow() throws Exception {
-    LtftForm form = template.insert(createLtftForm(SUBMITTED, DBC_1, null));
-
-    mockMvc.perform(get("/api/admin/ltft/{id}/review-workflow", form.getId())
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$.stages").isArray())
-        .andExpect(jsonPath("$.stages", hasSize(0)))
-        .andExpect(jsonPath("$.currentStage", nullValue()));
-  }
-
-  @Test
-  void shouldReturnReviewWorkflowStagesWithNullCurrentStageWhenFormNotSubmitted() throws Exception {
-    // getReviewWorkflow does not filter by state, so non-submitted forms are accessible
-    LtftForm form = template.insert(createLtftForm(DRAFT, DBC_THREE_STAGES, null));
-
-    mockMvc.perform(get("/api/admin/ltft/{id}/review-workflow", form.getId())
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_THREE_STAGES), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$.stages").isArray())
-        .andExpect(jsonPath("$.stages", hasSize(4)))
-        .andExpect(jsonPath("$.stages[0]", is("Stage One")))
-        .andExpect(jsonPath("$.stages[1]", is("Stage Two")))
-        .andExpect(jsonPath("$.stages[2]", is("Stage Three")))
-        .andExpect(jsonPath("$.stages[3]", is("Review complete")))
-        .andExpect(jsonPath("$.currentStage", nullValue()));
-  }
-
-  @Test
-  void shouldReturnReviewWorkflowWithCurrentStageIndexWhenFormSubmittedWithReviewStage()
-      throws Exception {
-    // Form at stage index 1 (Stage Two)
-    LtftForm form = template.insert(
-        createUnderReviewFormWithReviewStage(DBC_THREE_STAGES, 1, "Stage Two"));
-
-    mockMvc.perform(get("/api/admin/ltft/{id}/review-workflow", form.getId())
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_THREE_STAGES), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$.stages").isArray())
-        .andExpect(jsonPath("$.stages", hasSize(4)))
-        .andExpect(jsonPath("$.stages[0]", is("Stage One")))
-        .andExpect(jsonPath("$.stages[1]", is("Stage Two")))
-        .andExpect(jsonPath("$.stages[2]", is("Stage Three")))
-        .andExpect(jsonPath("$.stages[3]", is("Review complete")))
-        .andExpect(jsonPath("$.currentStage", is(1)));
-  }
-
-  // -- PUT /{id}/review-stage/advance --
-
-  @Test
-  void shouldReturnBadRequestWhenAdvancingReviewStageAndFormNotSubmitted() throws Exception {
-    LtftForm form = template.insert(createLtftForm(DRAFT, DBC_THREE_STAGES, null));
-
-    mockMvc.perform(put("/api/admin/ltft/{id}/review-stage/advance", form.getId())
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_THREE_STAGES), REQUIRED_ROLES)))
-        .andExpect(status().isBadRequest())
-        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.type", is("about:blank")))
-        .andExpect(jsonPath("$.title", is("Validation failure")))
-        .andExpect(jsonPath("$.status", is(HttpStatus.BAD_REQUEST.value())))
-        .andExpect(jsonPath("$.instance",
-            is("/api/admin/ltft/%s/review-stage/advance".formatted(form.getId()))))
-        .andExpect(jsonPath("$.properties.errors").isArray())
-        .andExpect(jsonPath("$.properties.errors", hasSize(1)))
-        .andExpect(jsonPath("$.properties.errors[0].pointer", is("#/status/current/state")))
-        .andExpect(jsonPath("$.properties.errors[0].detail",
-            is("review stage can only be advanced when the form is UNDER_REVIEW")));
-  }
-
-  @Test
-  void shouldReturnBadRequestWhenAdvancingReviewStageAndAtFinalStage() throws Exception {
-    // DBC_ONE_STAGE has one stage (index 0), so final stage is index 1.
-    LtftForm form = template.insert(
-        createUnderReviewFormWithReviewStage(DBC_ONE_STAGE, 1, "Review complete"));
-
-    mockMvc.perform(put("/api/admin/ltft/{id}/review-stage/advance", form.getId())
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_ONE_STAGE), REQUIRED_ROLES)))
-        .andExpect(status().isBadRequest())
-        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
-        .andExpect(jsonPath("$.type", is("about:blank")))
-        .andExpect(jsonPath("$.title", is("Validation failure")))
-        .andExpect(jsonPath("$.status", is(HttpStatus.BAD_REQUEST.value())))
-        .andExpect(jsonPath("$.instance",
-            is("/api/admin/ltft/%s/review-stage/advance".formatted(form.getId()))))
-        .andExpect(jsonPath("$.properties.errors").isArray())
-        .andExpect(jsonPath("$.properties.errors", hasSize(1)))
-        .andExpect(jsonPath("$.properties.errors[0].pointer", is("#/status/current/state")))
-        .andExpect(jsonPath("$.properties.errors[0].detail",
-            is("review stage cannot be advanced past the final stage")));
-  }
-
-  @Test
-  void shouldAdvanceReviewStageWhenFormIsSubmittedAndNotAtFinalStage() throws Exception {
-    // Form at stage 0, can advance to stage 1 (Stage Two)
-    LtftForm form = template.insert(
-        createUnderReviewFormWithReviewStage(DBC_THREE_STAGES, 0, "Stage One"));
-
-    mockMvc.perform(put("/api/admin/ltft/{id}/review-stage/advance", form.getId())
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_THREE_STAGES), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status.current.state", is(UNDER_REVIEW.toString())))
-        .andExpect(jsonPath("$.status.current.reviewStage.index", is(1)))
-        .andExpect(jsonPath("$.status.current.reviewStage.label", is("Stage Two")))
-        .andExpect(jsonPath("$.status.current.modifiedBy.name", is("Ad Min")))
-        .andExpect(jsonPath("$.status.current.modifiedBy.email", is("ad.min@example.com")))
-        .andExpect(jsonPath("$.status.current.modifiedBy.role", is("ADMIN")))
-        .andExpect(jsonPath("$.status.current.timestamp", notNullValue()));
-  }
-
-  @Test
-  void shouldAdvanceReviewStageAndRecordDetailWhenDetailProvided() throws Exception {
-    LtftForm form = template.insert(
-        createUnderReviewFormWithReviewStage(DBC_THREE_STAGES, 0, "Stage One"));
-
-    mockMvc.perform(put("/api/admin/ltft/{id}/review-stage/advance", form.getId())
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_THREE_STAGES), REQUIRED_ROLES))
-            .contentType(APPLICATION_JSON)
-            .content("""
-                {
-                  "reason": "Triage complete",
-                  "message": "All checks passed."
-                }
-                """))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status.current.state", is(UNDER_REVIEW.toString())))
-        .andExpect(jsonPath("$.status.current.reviewStage.index", is(1)))
-        .andExpect(jsonPath("$.status.current.reviewStage.label", is("Stage Two")))
-        .andExpect(jsonPath("$.status.current.detail.reason", is("Triage complete")))
-        .andExpect(jsonPath("$.status.current.detail.message", is("All checks passed.")))
-        .andExpect(jsonPath("$.status.current.modifiedBy.name", is("Ad Min")))
-        .andExpect(jsonPath("$.status.current.modifiedBy.email", is("ad.min@example.com")));
-  }
-
-  // -- GET /review-stages --
-
-  @Test
-  void shouldReturnForbiddenGettingReviewStagesWhenNoToken() throws Exception {
-    mockMvc.perform(get("/api/admin/ltft/review-stages"))
-        .andExpect(status().isForbidden());
-  }
-
-  @Test
-  void shouldReturnForbiddenGettingReviewStagesWhenNoGroups() throws Exception {
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(List.of(), REQUIRED_ROLES)))
-        .andExpect(status().isForbidden());
-  }
-
-  @Test
-  void shouldReturnEmptyReviewStagesWhenDbcsHaveNoConfiguredWorkflow() throws Exception {
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$").isArray())
-        .andExpect(jsonPath("$", hasSize(0)));
-  }
-
-  @Test
-  void shouldReturnEnabledReviewStageLabelsForSingleDbc() throws Exception {
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_THREE_STAGES), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$").isArray())
-        .andExpect(jsonPath("$", hasSize(4)))
-        .andExpect(jsonPath("$", containsInAnyOrder(
-            "Stage One", "Stage Two", "Stage Three", "Review complete")));
-  }
-
-  @Test
-  void shouldReturnDeduplicatedEnabledLabelsAcrossMultipleDbcs() throws Exception {
-    // DBC_THREE_STAGES has Stage One, Stage Two, Stage Three; DBC_ONE_STAGE has Single Review
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(
-                List.of(DBC_THREE_STAGES, DBC_ONE_STAGE), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$").isArray())
-        .andExpect(jsonPath("$", hasSize(5)))
-        .andExpect(jsonPath("$", containsInAnyOrder(
-            "Stage One", "Stage Two", "Stage Three", "Single Review", "Review complete")));
-  }
-
-  @Test
-  void shouldNotIncludeDisabledStageLabelsWhenNoFormsExistInThem() throws Exception {
-    // DBC_DISABLED has one stage "Disabled Stage" with enabled=false, no forms exist
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_DISABLED), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$").isArray())
-        .andExpect(jsonPath("$", hasSize(0)));
-  }
-
-  @Test
-  void shouldIncludeDisabledStageLabelsWhenFormsExistInThem() throws Exception {
-    // Create a form that is SUBMITTED and in the disabled review stage for DBC_DISABLED
-    LtftForm form = createUnderReviewFormWithReviewStage(DBC_DISABLED, 0, "Disabled Stage");
-    template.insert(form);
-
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_DISABLED), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$").isArray())
-        .andExpect(jsonPath("$", hasSize(1)))
-        .andExpect(jsonPath("$[0]", is("Disabled Stage")));
-  }
-
-  @Test
-  void shouldIncludeBothEnabledAndInUseDisabledLabelsAcrossDbcs() throws Exception {
-    // Create a form in the disabled stage for DBC_DISABLED
-    LtftForm form = createUnderReviewFormWithReviewStage(DBC_DISABLED, 0, "Disabled Stage");
-    template.insert(form);
-
-    // Admin token has DBC_ONE_STAGE (enabled: Single Review) + DBC_DISABLED (disabled: Disabled Stage)
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(
-                List.of(DBC_ONE_STAGE, DBC_DISABLED), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$").isArray())
-        .andExpect(jsonPath("$", hasSize(3)))
-        .andExpect(jsonPath("$", containsInAnyOrder(
-            "Single Review", "Review complete", "Disabled Stage")));
-  }
-
-  @Test
-  void shouldOnlyReturnStagesForAdminGroups() throws Exception {
-    // Admin token only has DBC_ONE_STAGE, so only its stages should be returned
-    mockMvc.perform(get("/api/admin/ltft/review-stages")
-            .with(TestJwtUtil.createAdminToken(List.of(DBC_ONE_STAGE), REQUIRED_ROLES)))
-        .andExpect(status().isOk())
-        .andExpect(content().contentType(APPLICATION_JSON))
-        .andExpect(jsonPath("$").isArray())
-        .andExpect(jsonPath("$", hasSize(2)))
-        .andExpect(jsonPath("$", containsInAnyOrder("Single Review", "Review complete")));
   }
 
   @Test
@@ -3158,19 +2863,20 @@ class AdminLtftResourceIntegrationTest {
             .designatedBodyCode(dbc)
             .build())
         .build());
+    StatusInfo legacyStatus = StatusInfo.builder()
+        .state(UNDER_REVIEW)
+        .reviewStage(new ReviewStageStatus(stageIndex, stageLabel))
+        .build();
     form.setStatus(Status.builder()
-        .current(StatusInfo.builder()
-            .state(UNDER_REVIEW)
-            .reviewStage(new ReviewStageStatus(stageIndex, stageLabel))
-            .build())
+        .current(legacyStatus)
         .submitted(Instant.now())
-        .history(List.of())
+        .history(List.of(legacyStatus))
         .build());
     return form;
   }
 
   /**
-   * Create a SUBMITTED form with the given DBC and assigned reviewer
+   * Create a SUBMITTED form with the given DBC and assigned reviewer.
    *
    * @param dbc   The designated body code.
    * @param name  The name of the assigned reviewer.

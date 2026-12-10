@@ -44,7 +44,6 @@ import uk.nhs.hee.tis.trainee.forms.dto.enumeration.ResponsibleRole;
  * @param exceptional       Whether the LTFT application is exceptional.
  * @param tpd               The details of the notification sent to the TPD.
  * @param status            The current status of the LTFT application.
- * @param reviewStage       The current review stage label, or null if no review stage is active.
  * @param assignedAdmin     The admin assigned to process the LTFT application.
  * @param assignedReviewer  The reviewer assigned to review the LTFT application.
  * @param responsibleRole   The role currently responsible for progressing the LTFT application.
@@ -65,7 +64,6 @@ public record LtftAdminSummaryDto(
     Boolean exceptional,
     LtftAdminNotificationDto tpd,
     LifecycleState status,
-    String reviewStage,
     PersonDto assignedAdmin,
     PersonDto assignedReviewer,
     ResponsibleRole responsibleRole) {

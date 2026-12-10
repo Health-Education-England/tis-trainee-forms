@@ -128,7 +128,6 @@ import uk.nhs.hee.tis.trainee.forms.dto.LtftSummaryDto;
 import uk.nhs.hee.tis.trainee.forms.dto.PersonDto;
 import uk.nhs.hee.tis.trainee.forms.dto.PersonalDetailsDto;
 import uk.nhs.hee.tis.trainee.forms.dto.RedactedPersonDto;
-import uk.nhs.hee.tis.trainee.forms.dto.ReviewWorkflowDto;
 import uk.nhs.hee.tis.trainee.forms.dto.enumeration.EmailValidityType;
 import uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState;
 import uk.nhs.hee.tis.trainee.forms.dto.identity.AdminIdentity;
@@ -186,7 +185,6 @@ class LtftServiceTest {
   private Validator validator;
   private EventBroadcastService eventBroadcastService;
   private SubmissionHistoryService<LtftForm> ltftSubmissionHistoryService;
-  private ReviewStageService reviewStageService;
   private AdminIdentity adminIdentity;
 
   /**
@@ -238,8 +236,6 @@ class LtftServiceTest {
     mongoTemplate = mock();
     eventBroadcastService = mock();
     ltftSubmissionHistoryService = mock();
-    reviewStageService = mock();
-    when(reviewStageService.canTransitionToLifecycleState(any(), any())).thenReturn(true);
 
     jsonMapper = (JsonMapper) new JsonMapper().registerModule(new JavaTimeModule());
     temporalMapper = spy(new TemporalMapper(ZoneId.of("Etc/UTC")));
@@ -249,7 +245,7 @@ class LtftServiceTest {
     service = new LtftService(adminIdentity, traineeIdentity, repository, mongoTemplate, jsonMapper,
         mapper, validator, eventBroadcastService, LTFT_ASSIGNMENT_UPDATE_TOPIC,
         LTFT_STATUS_UPDATE_TOPIC, LTFT_STATUS_CONTENT_TOPIC, ltftSubmissionHistoryService,
-        reviewStageService, TIMEZONE);
+        TIMEZONE);
   }
 
   @Test
@@ -513,7 +509,6 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
-      reviewStage | status.current.reviewStage.label
       status | status.current.state
       traineeId | traineeTisId
       """)
@@ -544,7 +539,6 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
-      reviewStage | status.current.reviewStage.label
       status | status.current.state
       traineeId | traineeTisId
       """)
@@ -871,7 +865,6 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
-      reviewStage | status.current.reviewStage.label
       status | status.current.state
       traineeId | traineeTisId
       """)
@@ -905,7 +898,6 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
-      reviewStage | status.current.reviewStage.label
       status | status.current.state
       traineeId | traineeTisId
       """)
@@ -2208,7 +2200,7 @@ class LtftServiceTest {
   }
 
   @Test
-  void shouldPreserveReviewStageWhenPatchingFormUnderReview() throws IOException {
+  void shouldClearLegacyReviewStageWhenPatchingFormUnderReview() throws IOException {
     ReviewStageStatus reviewStage = new ReviewStageStatus(1, "Stage Two");
 
     LtftForm entity = new LtftForm();
@@ -2247,7 +2239,9 @@ class LtftServiceTest {
 
     StatusInfoDto current = optionalForm.get().status().current();
     assertThat("Unexpected current state.", current.state(), is(UNDER_REVIEW));
-    assertThat("Unexpected preserved review stage.", current.reviewStage(), is(reviewStage));
+    assertThat("Unexpected current review stage.", current.reviewStage(), nullValue());
+    assertThat("Unexpected persisted review stage.", entity.getStatus().current().reviewStage(),
+        nullValue());
 
     verify(repository).save(any());
   }
@@ -3041,65 +3035,19 @@ class LtftServiceTest {
   @ParameterizedTest
   @EnumSource(value = LifecycleState.class, mode = INCLUDE, names = {"APPROVED", "REJECTED",
       "UNSUBMITTED"})
-  void shouldThrowExceptionUpdatingStatusWhenReviewStageTransitionDeniedForAdmin(
-      LifecycleState targetState) {
-    LtftForm form = new LtftForm();
-    form.setLifecycleState(UNDER_REVIEW);
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.canTransitionToLifecycleState(any(), eq(targetState)))
-        .thenReturn(false);
-
-    MethodArgumentNotValidException exception = assertThrows(MethodArgumentNotValidException.class,
-        () -> service.updateStatusAsAdmin(ID, targetState,
-            LftfStatusInfoDetailDto.builder()
-                .reason("detail reason")
-                .message("detail message")
-                .build()));
-
-    List<FieldError> fieldErrors = exception.getFieldErrors();
-    assertThat("Unexpected error count.", fieldErrors, hasSize(1));
-
-    FieldError fieldError = fieldErrors.get(0);
-    assertThat("Unexpected object name.", fieldError.getObjectName(), is("LtftForm"));
-    assertThat("Unexpected field.", fieldError.getField(), is("status.current.state"));
-    assertThat("Unexpected message.", fieldError.getDefaultMessage(),
-        is("can not be transitioned to " + targetState.name() + " from the current review stage"));
-
-    verify(repository, never()).save(any());
-  }
-
-  @Test
-  void shouldSetReviewStageWhenUpdatingStatusToUnderReview()
-      throws MethodArgumentNotValidException {
-    LtftForm entity = new LtftForm();
-    entity.setLifecycleState(SUBMITTED);
-
-    ReviewStageStatus expectedStage = new ReviewStageStatus(0, "Triage");
-    when(reviewStageService.resolveReviewStageForTransition(any(), eq(UNDER_REVIEW)))
-        .thenReturn(expectedStage);
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(entity));
-    when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-    Optional<LtftFormDto> optionalDto = service.updateStatusAsAdmin(ID, UNDER_REVIEW, null);
-
-    assertThat("Unexpected form presence.", optionalDto.isPresent(), is(true));
-    assertThat("Unexpected review stage.", optionalDto.get().status().current().reviewStage(),
-        is(expectedStage));
-  }
-
-  @ParameterizedTest
-  @EnumSource(value = LifecycleState.class, mode = INCLUDE, names = {"APPROVED", "REJECTED",
-      "UNSUBMITTED"})
-  void shouldClearReviewStageWhenLeavingUnderReview(
+  void shouldTransitionAndClearLegacyReviewStageWhenUpdatingStatusAsAdmin(
       LifecycleState targetState) throws MethodArgumentNotValidException {
+    ReviewStageStatus legacyStage = new ReviewStageStatus(0, "Triage");
+    StatusInfo legacyStatus = StatusInfo.builder()
+        .state(UNDER_REVIEW)
+        .reviewStage(legacyStage)
+        .build();
     LtftForm entity = new LtftForm();
-    entity.setLifecycleState(UNDER_REVIEW);
+    entity.setStatus(Status.builder()
+        .current(legacyStatus)
+        .history(List.of(legacyStatus))
+        .build());
 
-    when(reviewStageService.resolveReviewStageForTransition(any(), eq(targetState)))
-        .thenReturn(null);
     when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
         ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(entity));
     when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -3111,7 +3059,30 @@ class LtftServiceTest {
             .build());
 
     assertThat("Unexpected form presence.", optionalDto.isPresent(), is(true));
-    assertThat("Unexpected review stage.", optionalDto.get().status().current().reviewStage(),
+    assertThat("Unexpected state.", optionalDto.get().status().current().state(),
+        is(targetState));
+
+    Status status = entity.getStatus();
+    assertThat("Unexpected current review stage.", status.current().reviewStage(), nullValue());
+    assertThat("Unexpected history size.", status.history(), hasSize(2));
+    assertThat("Unexpected historical review stage.", status.history().get(0).reviewStage(),
+        is(legacyStage));
+  }
+
+  @Test
+  void shouldNotSetReviewStageWhenUpdatingStatusToUnderReview()
+      throws MethodArgumentNotValidException {
+    LtftForm entity = new LtftForm();
+    entity.setLifecycleState(SUBMITTED);
+
+    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
+        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(entity));
+    when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+    Optional<LtftFormDto> optionalDto = service.updateStatusAsAdmin(ID, UNDER_REVIEW, null);
+
+    assertThat("Unexpected form presence.", optionalDto.isPresent(), is(true));
+    assertThat("Unexpected review stage.", entity.getStatus().current().reviewStage(),
         nullValue());
   }
 
@@ -3159,8 +3130,6 @@ class LtftServiceTest {
 
     when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
         ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(entity));
-    when(reviewStageService.canTransitionToLifecycleState(any(), eq(UNSUBMITTED)))
-        .thenReturn(true);
     when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
     Optional<LtftFormDto> optionalDto = service.updateStatusAsAdmin(ID, UNSUBMITTED,
@@ -3257,511 +3226,6 @@ class LtftServiceTest {
       LifecycleState targetState, LtftService.Actor expectedActor) {
     assertThat("Unexpected required actor.",
         LtftService.requiredActorFor(currentState, targetState), is(expectedActor));
-  }
-
-  @Test
-  void shouldLookUpFormByIdWhenGettingReviewWorkflow() {
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.empty());
-
-    service.getReviewWorkflow(ID);
-
-    verify(repository).findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        eq(ID), any());
-  }
-
-  @Test
-  void shouldLookUpFormByAdminDbcsWhenGettingReviewWorkflow() {
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.empty());
-
-    service.getReviewWorkflow(ID);
-
-    verify(repository).findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        any(), eq(Set.of(ADMIN_GROUP)));
-  }
-
-  @Test
-  void shouldLookUpFormByAdminProgrammesWhenGettingReviewWorkflow() {
-    adminIdentity.setProgrammes(Set.of(ADMIN_PROGRAMME));
-
-    when(repository.findByIdAndContent_ProgrammeMembership_ProgrammeNumberIn(
-        ID, Set.of(ADMIN_PROGRAMME))).thenReturn(Optional.empty());
-
-    service.getReviewWorkflow(ID);
-
-    verify(repository).findByIdAndContent_ProgrammeMembership_ProgrammeNumberIn(
-        any(), eq(Set.of(ADMIN_PROGRAMME)));
-  }
-
-  @Test
-  void shouldReturnEmptyWhenFormNotFoundForReviewWorkflow() {
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.empty());
-
-    Optional<ReviewWorkflowDto> result = service.getReviewWorkflow(ID);
-
-    assertThat("Unexpected result presence.", result.isPresent(), is(false));
-  }
-
-  @Test
-  void shouldReturnWorkflowDtoFromServiceWhenFormFound() {
-    LtftForm form = new LtftForm();
-    ReviewWorkflowDto expectedDto = new ReviewWorkflowDto(List.of("Triage", "Dean Approval"), 0);
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.getWorkflowDto(form)).thenReturn(expectedDto);
-
-    Optional<ReviewWorkflowDto> result = service.getReviewWorkflow(ID);
-
-    assertThat("Unexpected result presence.", result.isPresent(), is(true));
-    assertThat("Unexpected workflow dto.", result.get(), is(expectedDto));
-  }
-
-  @Test
-  void shouldReturnEnabledStageLabelsAndTerminalStageFromReviewStageService() {
-    Set<String> enabledLabels = Set.of("Triage", "Review");
-    List<String> adminDbcs = List.of(ADMIN_GROUP);
-    when(reviewStageService.getEnabledStageLabels(adminDbcs)).thenReturn(enabledLabels);
-    when(reviewStageService.getDisabledStageLabels(adminDbcs)).thenReturn(Set.of());
-
-    Set<String> result = service.getReviewStageLabels();
-
-    assertThat("Unexpected number of labels.", result, hasSize(3));
-    assertThat("Expected Triage label.", result, hasItem("Triage"));
-    assertThat("Expected Review label.", result, hasItem("Review"));
-    assertThat("Expected terminal stage label.", result, hasItem("Review complete"));
-  }
-
-  @Test
-  void shouldFilterReviewStageLabelsByDbcWhenAdminHasNoProgrammesAssigned() {
-    adminIdentity.setProgrammes(Set.of());
-
-    List<String> adminDbcs = List.of(ADMIN_GROUP);
-    Set<String> enabledLabels = Set.of("Triage");
-    when(reviewStageService.getEnabledStageLabels(adminDbcs)).thenReturn(enabledLabels);
-    when(reviewStageService.getDisabledStageLabels(adminDbcs)).thenReturn(Set.of());
-
-    Set<String> result = service.getReviewStageLabels();
-
-    assertThat("Expected DBC-based labels.", result, hasItem("Triage"));
-    verify(mongoTemplate, never()).findDistinct(any(), any(), eq(LtftForm.class),
-        eq(String.class));
-  }
-
-  @Test
-  void shouldReturnEnabledStageLabelsAndTerminalStageFromReviewStageServiceForProgrammeAdmin() {
-    adminIdentity.setGroups(Set.of());
-    adminIdentity.setProgrammes(Set.of(ADMIN_PROGRAMME));
-
-    List<String> resolvedDbcs = List.of(ADMIN_GROUP);
-    when(mongoTemplate.findDistinct(any(Query.class),
-        eq("content.programmeMembership.designatedBodyCode"), eq(LtftForm.class), eq(String.class)))
-        .thenReturn(resolvedDbcs);
-
-    Set<String> enabledLabels = Set.of("Triage", "Review");
-    List<String> adminDbcs = List.of(ADMIN_GROUP);
-    when(reviewStageService.getEnabledStageLabels(adminDbcs)).thenReturn(enabledLabels);
-    when(reviewStageService.getDisabledStageLabels(adminDbcs)).thenReturn(Set.of());
-
-    Set<String> result = service.getReviewStageLabels();
-
-    assertThat("Unexpected number of labels.", result, hasSize(3));
-    assertThat("Expected Triage label.", result, hasItem("Triage"));
-    assertThat("Expected Review label.", result, hasItem("Review"));
-    assertThat("Expected terminal stage label.", result, hasItem("Review complete"));
-  }
-
-  @Test
-  void shouldNotIncludeTerminalStageWhenNoEnabledStagesExist() {
-    List<String> adminDbcs = List.of(ADMIN_GROUP);
-    when(reviewStageService.getEnabledStageLabels(adminDbcs)).thenReturn(Set.of());
-    when(reviewStageService.getDisabledStageLabels(adminDbcs)).thenReturn(Set.of());
-
-    Set<String> result = service.getReviewStageLabels();
-
-    assertThat("Expected empty labels.", result, hasSize(0));
-  }
-
-  @Test
-  void shouldIncludeDisabledStageLabelsWhenFormsExistInThem() {
-    List<String> adminDbcs = List.of(ADMIN_GROUP);
-    when(reviewStageService.getEnabledStageLabels(adminDbcs)).thenReturn(Set.of("Triage"));
-    when(reviewStageService.getDisabledStageLabels(adminDbcs)).thenReturn(Set.of("Disabled Stage"));
-
-    LtftForm form = new LtftForm();
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder()
-            .state(SUBMITTED)
-            .reviewStage(new ReviewStageStatus(1, "Disabled Stage"))
-            .build())
-        .build());
-    when(repository
-        .findByContent_ProgrammeMembership_DesignatedBodyCodeInAndStatus_Current_ReviewStage_LabelIn(
-            eq(adminDbcs), any()))
-        .thenReturn(List.of(form));
-
-    Set<String> result = service.getReviewStageLabels();
-
-    assertThat("Expected enabled, terminal and disabled labels.", result, hasSize(3));
-    assertThat("Expected Triage label.", result, hasItem("Triage"));
-    assertThat("Expected terminal stage label.", result, hasItem("Review complete"));
-    assertThat("Expected Disabled Stage label.", result, hasItem("Disabled Stage"));
-  }
-
-  @Test
-  void shouldNotQueryForDisabledStagesWhenNoneConfigured() {
-    List<String> adminDbcs = List.of(ADMIN_GROUP);
-    when(reviewStageService.getEnabledStageLabels(adminDbcs)).thenReturn(Set.of("Triage"));
-    when(reviewStageService.getDisabledStageLabels(adminDbcs)).thenReturn(Set.of());
-
-    Set<String> result = service.getReviewStageLabels();
-
-    verify(repository, never())
-        .findByContent_ProgrammeMembership_DesignatedBodyCodeInAndStatus_Current_ReviewStage_LabelIn(
-            any(), any());
-    assertThat("Expected enabled + terminal labels.", result, hasSize(2));
-  }
-
-  @Test
-  void shouldNotQueryForDisabledStagesAlreadyInEnabledSet() {
-    List<String> adminDbcs = List.of(ADMIN_GROUP);
-    // "Triage" is enabled for one DBC and disabled for another
-    when(reviewStageService.getEnabledStageLabels(adminDbcs)).thenReturn(
-        Set.of("Triage", "Review"));
-    when(reviewStageService.getDisabledStageLabels(adminDbcs))
-        .thenReturn(new java.util.HashSet<>(Set.of("Triage")));
-
-    Set<String> result = service.getReviewStageLabels();
-
-    // Should not query because the disabled label "Triage" is already in the enabled set
-    verify(repository, never())
-        .findByContent_ProgrammeMembership_DesignatedBodyCodeInAndStatus_Current_ReviewStage_LabelIn(
-            any(), any());
-    assertThat("Expected enabled + terminal labels.", result, hasSize(3));
-  }
-
-  @Test
-  void shouldLookUpFormByIdWhenAdvancingReviewStage()
-      throws MethodArgumentNotValidException {
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.empty());
-
-    service.advanceReviewStage(ID);
-
-    verify(repository).findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        eq(ID), any());
-  }
-
-  @Test
-  void shouldLookUpFormByAdminDbcsWhenAdvancingReviewStage()
-      throws MethodArgumentNotValidException {
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.empty());
-
-    service.advanceReviewStage(ID);
-
-    verify(repository).findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        any(), eq(Set.of(ADMIN_GROUP)));
-  }
-
-  @Test
-  void shouldLookUpFormByAdminProgrammesWhenAdvancingReviewStage()
-      throws MethodArgumentNotValidException {
-    adminIdentity.setProgrammes(Set.of(ADMIN_PROGRAMME));
-
-    when(repository.findByIdAndContent_ProgrammeMembership_ProgrammeNumberIn(
-        ID, Set.of(ADMIN_PROGRAMME))).thenReturn(Optional.empty());
-
-    service.advanceReviewStage(ID);
-
-    verify(repository).findByIdAndContent_ProgrammeMembership_ProgrammeNumberIn(
-        any(), eq(Set.of(ADMIN_PROGRAMME)));
-  }
-
-  @Test
-  void shouldReturnEmptyAdvancingReviewStageWhenFormNotFound()
-      throws MethodArgumentNotValidException {
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.empty());
-
-    Optional<LtftFormDto> form = service.advanceReviewStage(ID);
-
-    assertThat("Unexpected form presence.", form.isPresent(), is(false));
-    verify(repository, never()).save(any());
-  }
-
-  @Test
-  void shouldThrowExceptionAdvancingReviewStageWhenFormStatusNull() {
-    LtftForm form = new LtftForm();
-    // form.getStatus() is null — no setLifecycleState call
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-
-    MethodArgumentNotValidException exception = assertThrows(MethodArgumentNotValidException.class,
-        () -> service.advanceReviewStage(ID));
-
-    List<FieldError> fieldErrors = exception.getFieldErrors();
-    assertThat("Unexpected error count.", fieldErrors, hasSize(1));
-
-    FieldError fieldError = fieldErrors.get(0);
-    assertThat("Unexpected object name.", fieldError.getObjectName(), is("LtftForm"));
-    assertThat("Unexpected field.", fieldError.getField(), is("status.current.state"));
-    assertThat("Unexpected message.", fieldError.getDefaultMessage(),
-        is("review stage can only be advanced when the form is UNDER_REVIEW"));
-
-    verify(repository, never()).save(any());
-  }
-
-  @Test
-  void shouldThrowExceptionAdvancingReviewStageWhenCurrentStatusNull() {
-    LtftForm form = new LtftForm();
-    form.setStatus(Status.builder().build()); // status present but current is null
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-
-    MethodArgumentNotValidException exception = assertThrows(MethodArgumentNotValidException.class,
-        () -> service.advanceReviewStage(ID));
-
-    List<FieldError> fieldErrors = exception.getFieldErrors();
-    assertThat("Unexpected error count.", fieldErrors, hasSize(1));
-
-    FieldError fieldError = fieldErrors.get(0);
-    assertThat("Unexpected object name.", fieldError.getObjectName(), is("LtftForm"));
-    assertThat("Unexpected field.", fieldError.getField(), is("status.current.state"));
-    assertThat("Unexpected message.", fieldError.getDefaultMessage(),
-        is("review stage can only be advanced when the form is UNDER_REVIEW"));
-
-    verify(repository, never()).save(any());
-  }
-
-  @Test
-  void shouldThrowExceptionAdvancingReviewStageWhenNoActiveReviewStage() {
-    // Form is SUBMITTED but has no reviewStage — pre-workflow form or missing stage data.
-    LtftForm form = new LtftForm();
-    form.setLifecycleState(UNDER_REVIEW);
-    // reviewStage is null (setLifecycleState does not set a reviewStage)
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-
-    MethodArgumentNotValidException exception = assertThrows(MethodArgumentNotValidException.class,
-        () -> service.advanceReviewStage(ID));
-
-    List<FieldError> fieldErrors = exception.getFieldErrors();
-    assertThat("Unexpected error count.", fieldErrors, hasSize(1));
-
-    FieldError fieldError = fieldErrors.get(0);
-    assertThat("Unexpected object name.", fieldError.getObjectName(), is("LtftForm"));
-    assertThat("Unexpected field.", fieldError.getField(), is("status.current.state"));
-    assertThat("Unexpected message.", fieldError.getDefaultMessage(),
-        is("review stage can only be advanced from an active review stage"));
-
-    verify(repository, never()).save(any());
-    verify(reviewStageService, never()).resolveAdvance(any());
-  }
-
-  @Test
-  void shouldThrowExceptionAdvancingReviewStageWhenAtTerminalStage() {
-    // Form is SUBMITTED with a non-null reviewStage — resolveAdvance returning empty
-    // means the form is already at the terminal stage (no further advancement possible).
-    LtftForm form = new LtftForm();
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder()
-            .state(UNDER_REVIEW)
-            .reviewStage(new ReviewStageStatus(3, "Review complete"))
-            .build())
-        .build());
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.resolveAdvance(any())).thenReturn(Optional.empty());
-
-    MethodArgumentNotValidException exception = assertThrows(MethodArgumentNotValidException.class,
-        () -> service.advanceReviewStage(ID));
-
-    List<FieldError> fieldErrors = exception.getFieldErrors();
-    assertThat("Unexpected error count.", fieldErrors, hasSize(1));
-
-    FieldError fieldError = fieldErrors.get(0);
-    assertThat("Unexpected object name.", fieldError.getObjectName(), is("LtftForm"));
-    assertThat("Unexpected field.", fieldError.getField(), is("status.current.state"));
-    assertThat("Unexpected message.", fieldError.getDefaultMessage(),
-        is("review stage cannot be advanced past the final stage"));
-
-    verify(repository, never()).save(any());
-  }
-
-  @Test
-  void shouldAdvanceReviewStageWhenNextStageAvailable() throws MethodArgumentNotValidException {
-    LtftForm form = new LtftForm();
-    form.setId(ID);
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder()
-            .state(UNDER_REVIEW)
-            .reviewStage(new ReviewStageStatus(0, "Triage"))
-            .build())
-        .build());
-
-    ReviewStageStatus nextStage = new ReviewStageStatus(1, "Manager Review");
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.resolveAdvance(any())).thenReturn(Optional.of(nextStage));
-    when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-    Optional<LtftFormDto> optionalDto = service.advanceReviewStage(ID);
-
-    assertThat("Unexpected form presence.", optionalDto.isPresent(), is(true));
-
-    StatusInfoDto current = optionalDto.get().status().current();
-    assertThat("Unexpected current state.", current.state(), is(UNDER_REVIEW));
-    assertThat("Unexpected current review stage.", current.reviewStage(), is(nextStage));
-
-    verify(repository).save(form);
-    verifyNoInteractions(ltftSubmissionHistoryService);
-  }
-
-  @Test
-  void shouldNotPublishStatusUpdateNotificationWhenAdvancingReviewStage()
-      throws MethodArgumentNotValidException {
-    LtftForm form = new LtftForm();
-    form.setId(ID);
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder()
-            .state(UNDER_REVIEW)
-            .reviewStage(new ReviewStageStatus(0, "Triage"))
-            .build())
-        .build());
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.resolveAdvance(any()))
-        .thenReturn(Optional.of(new ReviewStageStatus(1, "Manager Review")));
-    when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-    service.advanceReviewStage(ID);
-
-    verify(eventBroadcastService, never()).publishLtftFormUpdateEvent(any(),
-        eq(FORM_ATTRIBUTE_FORM_STATUS), eq(LTFT_STATUS_UPDATE_TOPIC));
-  }
-
-  @Test
-  void shouldAddReviewStageToHistoryWhenAdvancingReviewStage()
-      throws MethodArgumentNotValidException {
-    LtftForm form = new LtftForm();
-    form.setId(ID);
-    StatusInfo initialStatus = StatusInfo.builder()
-        .state(UNDER_REVIEW)
-        .reviewStage(new ReviewStageStatus(0, "Triage"))
-        .build();
-    form.setStatus(Status.builder()
-        .current(initialStatus)
-        .history(List.of(initialStatus)) // initial entry, as setLifecycleState would produce
-        .build());
-
-    ReviewStageStatus nextStage = new ReviewStageStatus(1, "Manager Review");
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.resolveAdvance(any())).thenReturn(Optional.of(nextStage));
-    when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-    Optional<LtftFormDto> optionalDto = service.advanceReviewStage(ID);
-
-    assertThat("Unexpected form presence.", optionalDto.isPresent(), is(true));
-
-    List<StatusInfoDto> history = optionalDto.get().status().history();
-    assertThat("Unexpected history count.", history, hasSize(2));
-    assertThat("Unexpected history state 0.", history.get(0).state(), is(UNDER_REVIEW));
-    assertThat("Unexpected history state 1.", history.get(1).state(), is(UNDER_REVIEW));
-    assertThat("Unexpected history review stage 1.", history.get(1).reviewStage(), is(nextStage));
-  }
-
-  @Test
-  void shouldSetAdminAsModifiedByWhenAdvancingReviewStage()
-      throws MethodArgumentNotValidException {
-    LtftForm form = new LtftForm();
-    form.setId(ID);
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder()
-            .state(UNDER_REVIEW)
-            .reviewStage(new ReviewStageStatus(0, "Triage"))
-            .build())
-        .build());
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.resolveAdvance(any()))
-        .thenReturn(Optional.of(new ReviewStageStatus(1, "Manager Review")));
-    when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-    Optional<LtftFormDto> optionalDto = service.advanceReviewStage(ID);
-
-    assertThat("Unexpected form presence.", optionalDto.isPresent(), is(true));
-    RedactedPersonDto modifiedBy = optionalDto.get().status().current().modifiedBy();
-    assertThat("Unexpected modified name.", modifiedBy.name(), is(ADMIN_NAME));
-    assertThat("Unexpected modified email.", modifiedBy.email(), is(ADMIN_EMAIL));
-    assertThat("Unexpected modified role.", modifiedBy.role(), is("ADMIN"));
-  }
-
-  @Test
-  void shouldStoreDetailWhenAdvancingReviewStageWithDetail()
-      throws MethodArgumentNotValidException {
-    LtftForm form = new LtftForm();
-    form.setId(ID);
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder()
-            .state(UNDER_REVIEW)
-            .reviewStage(new ReviewStageStatus(0, "Triage"))
-            .build())
-        .build());
-
-    LftfStatusInfoDetailDto detail = LftfStatusInfoDetailDto.builder()
-        .reason("Triage complete")
-        .message("Moving to manager review.")
-        .build();
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-    when(reviewStageService.resolveAdvance(any()))
-        .thenReturn(Optional.of(new ReviewStageStatus(1, "Manager Review")));
-    when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-    Optional<LtftFormDto> optionalDto = service.advanceReviewStage(ID, detail);
-
-    assertThat("Unexpected form presence.", optionalDto.isPresent(), is(true));
-    LftfStatusInfoDetailDto storedDetail = optionalDto.get().status().current().detail();
-    assertThat("Unexpected detail reason.", storedDetail.reason(), is("Triage complete"));
-    assertThat("Unexpected detail message.", storedDetail.message(),
-        is("Moving to manager review."));
-  }
-
-  @ParameterizedTest
-  @EnumSource(value = LifecycleState.class, mode = EXCLUDE, names = "UNDER_REVIEW")
-  void shouldThrowExceptionAdvancingReviewStageWhenFormNotUnderReview(LifecycleState currentState) {
-    LtftForm form = new LtftForm();
-    form.setLifecycleState(currentState);
-
-    when(repository.findByIdAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
-        ID, Set.of(ADMIN_GROUP))).thenReturn(Optional.of(form));
-
-    MethodArgumentNotValidException exception = assertThrows(MethodArgumentNotValidException.class,
-        () -> service.advanceReviewStage(ID));
-
-    List<FieldError> fieldErrors = exception.getFieldErrors();
-    assertThat("Unexpected error count.", fieldErrors, hasSize(1));
-
-    FieldError fieldError = fieldErrors.get(0);
-    assertThat("Unexpected object name.", fieldError.getObjectName(), is("LtftForm"));
-    assertThat("Unexpected field.", fieldError.getField(), is("status.current.state"));
-    assertThat("Unexpected message.", fieldError.getDefaultMessage(),
-        is("review stage can only be advanced when the form is UNDER_REVIEW"));
-
-    verify(repository, never()).save(any());
   }
 
   @ParameterizedTest
@@ -4022,7 +3486,7 @@ class LtftServiceTest {
     service = new LtftService(adminIdentity, traineeIdentity, repository, mongoTemplate, jsonMapper,
         mapper, validator, eventBroadcastService, LTFT_ASSIGNMENT_UPDATE_TOPIC,
         LTFT_STATUS_UPDATE_TOPIC, LTFT_STATUS_CONTENT_TOPIC, ltftSubmissionHistoryService,
-        reviewStageService, TIMEZONE);
+        TIMEZONE);
 
     LtftFormDto dtoToSave = LtftFormDto.builder()
         .traineeTisId(TRAINEE_ID)
@@ -4059,7 +3523,7 @@ class LtftServiceTest {
     service = new LtftService(adminIdentity, traineeIdentity, repository, mongoTemplate, jsonMapper,
         mapper, validator, eventBroadcastService, LTFT_ASSIGNMENT_UPDATE_TOPIC,
         LTFT_STATUS_UPDATE_TOPIC, LTFT_STATUS_CONTENT_TOPIC, ltftSubmissionHistoryService,
-        reviewStageService, TIMEZONE);
+        TIMEZONE);
 
     LtftFormDto dtoToSave = LtftFormDto.builder()
         .traineeTisId(TRAINEE_ID)
@@ -4095,7 +3559,7 @@ class LtftServiceTest {
     service = new LtftService(adminIdentity, traineeIdentity, repository, mongoTemplate, jsonMapper,
         mapper, validator, eventBroadcastService, LTFT_ASSIGNMENT_UPDATE_TOPIC,
         LTFT_STATUS_UPDATE_TOPIC, LTFT_STATUS_CONTENT_TOPIC, ltftSubmissionHistoryService,
-        reviewStageService, TIMEZONE);
+        TIMEZONE);
 
     LtftFormDto dtoToSave = LtftFormDto.builder()
         .traineeTisId(TRAINEE_ID)

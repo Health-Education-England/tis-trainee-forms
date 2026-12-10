@@ -145,7 +145,8 @@ public abstract class AbstractAuditedForm<T extends FormContent> extends Abstrac
   /**
    * Get a {@link StatusInfoBuilder} with the current state, detail, assigned admin and assigned
    * reviewer, and the provided modifiedBy and timestamp. This is used to create a new  status
-   * history entry when assigning an admin or reviewer.
+   * history entry when assigning an admin or reviewer. Any historical review stage is not carried
+   * forward, so the new entry moves the form out of its review stage.
    *
    * @param modifiedBy The Person who made this status change.
    * @return A {@link StatusInfoBuilder} initialized with the current status information and the
@@ -163,8 +164,7 @@ public abstract class AbstractAuditedForm<T extends FormContent> extends Abstrac
             status == null || status.current == null ? null : status.current.reviewOutcome)
         .modifiedBy(modifiedBy)
         .timestamp(Instant.now())
-        .revision(status == null || status.current == null ? null : status.current.revision)
-        .reviewStage(status == null || status.current == null ? null : status.current.reviewStage);
+        .revision(status == null || status.current == null ? null : status.current.revision);
   }
 
   /**
@@ -180,7 +180,9 @@ public abstract class AbstractAuditedForm<T extends FormContent> extends Abstrac
 
   /**
    * Set the current lifecycle state of the form, appending to the status history. This does not
-   * consider whether a state transition is valid or not, it simply sets the state.
+   * consider whether a state transition is valid or not, it simply sets the state. Submitting the
+   * form clears any review outcome from the new current status; earlier history is unchanged. Any
+   * historical review stage is not carried forward.
    *
    * @param lifecycleState The new lifecycle state.
    * @param detail         Any status detail.
@@ -189,22 +191,6 @@ public abstract class AbstractAuditedForm<T extends FormContent> extends Abstrac
    */
   public void setLifecycleState(LifecycleState lifecycleState, StatusDetail detail,
       Person modifiedBy, int revision) {
-    setLifecycleState(lifecycleState, detail, modifiedBy, revision, null);
-  }
-
-  /**
-   * Set the current lifecycle state of the form, appending to the status history. This does not
-   * consider whether a state transition is valid or not, it simply sets the state. Submitting the
-   * form clears any review outcome from the new current status; earlier history is unchanged.
-   *
-   * @param lifecycleState The new lifecycle state.
-   * @param detail         Any status detail.
-   * @param modifiedBy     The Person who made this status change.
-   * @param revision       The revision number associated with this status change.
-   * @param reviewStage    The review stage to associate with this status change, or null.
-   */
-  public void setLifecycleState(LifecycleState lifecycleState, StatusDetail detail,
-      Person modifiedBy, int revision, @Nullable ReviewStageStatus reviewStage) {
     StatusInfo statusInfo = StatusInfo.builder()
         .state(lifecycleState)
         .detail(detail)
@@ -218,52 +204,9 @@ public abstract class AbstractAuditedForm<T extends FormContent> extends Abstrac
         .modifiedBy(modifiedBy)
         .timestamp(Instant.now())
         .revision(revision)
-        .reviewStage(reviewStage)
         .build();
 
     updateStatusInfo(statusInfo, true);
-  }
-
-  /**
-   * Set the current review stage of the form without changing any other state, appending to the
-   * status history. The existing detail and modifiedBy are copied from the current status.
-   *
-   * @param reviewStage The new review stage.
-   */
-  public void setReviewStage(@Nullable ReviewStageStatus reviewStage) {
-    StatusDetail currentDetail =
-        status == null || status.current == null ? null : status.current.detail;
-    Person currentModifiedBy =
-        status == null || status.current == null ? null : status.current.modifiedBy;
-    setReviewStage(reviewStage, currentDetail, currentModifiedBy);
-  }
-
-  /**
-   * Set the current review stage of the form without changing any other state, appending to the
-   * status history. The provided detail and modifiedBy are recorded in the new history entry.
-   *
-   * @param reviewStage The new review stage.
-   * @param detail      The status detail to record, or {@code null} to clear.
-   * @param modifiedBy  The person making this change, or {@code null} if unknown.
-   */
-  public void setReviewStage(@Nullable ReviewStageStatus reviewStage,
-      @Nullable StatusDetail detail, @Nullable Person modifiedBy) {
-    StatusInfo statusInfo = StatusInfo.builder()
-        .state(getLifecycleState())
-        .detail(detail)
-        .assignedAdmin(
-            status == null || status.current == null ? null : status.current.assignedAdmin)
-        .assignedReviewer(
-            status == null || status.current == null ? null : status.current.assignedReviewer)
-        .reviewOutcome(
-            status == null || status.current == null ? null : status.current.reviewOutcome)
-        .modifiedBy(modifiedBy)
-        .timestamp(Instant.now())
-        .revision(status == null || status.current == null ? null : status.current.revision)
-        .reviewStage(reviewStage)
-        .build();
-
-    updateStatusInfo(statusInfo, false);
   }
 
   /**
@@ -325,7 +268,9 @@ public abstract class AbstractAuditedForm<T extends FormContent> extends Abstrac
      * @param modifiedBy       The Person who made this status change.
      * @param timestamp        The timestamp of the status change.
      * @param revision         The revision number associated with this status change.
-     * @param reviewStage      The review stage associated with this status change, if any.
+     * @param reviewStage      The historical review stage associated with this status change, if
+     *                         any. Review stages have been retired, so this is retained for
+     *                         existing history only and is never set on new status entries.
      * @param reviewOutcome    The review outcome recorded by the reviewer, if any.
      * @param responsibleRole  The role responsible for progressing the form at this status, null
      *                         when not applicable to the form type or no role is responsible.
