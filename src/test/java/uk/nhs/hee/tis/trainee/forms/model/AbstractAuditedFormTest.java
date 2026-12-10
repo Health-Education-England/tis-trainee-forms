@@ -502,12 +502,12 @@ class AbstractAuditedFormTest {
   }
 
   @Test
-  void shouldRetainReviewStageWhenSettingAssignees() {
-    ReviewStageStatus reviewStage = new ReviewStageStatus(1, "Manager Review");
+  void shouldNotCarryForwardLegacyReviewStageWhenSettingAssignees() {
+    ReviewStageStatus legacyStage = new ReviewStageStatus(1, "Manager Review");
     StatusInfo submittedStatus = StatusInfo.builder()
         .state(SUBMITTED)
         .revision(2)
-        .reviewStage(reviewStage)
+        .reviewStage(legacyStage)
         .build();
 
     form.setStatus(Status.builder()
@@ -526,11 +526,15 @@ class AbstractAuditedFormTest {
     );
 
     assertThat("Unexpected current review stage.", form.getStatus().current().reviewStage(),
-        is(reviewStage));
+        nullValue());
 
     List<StatusInfo> history = form.getStatus().history();
-    assertThat("Unexpected review stage in history.",
-        history.get(history.size() - 1).reviewStage(), is(reviewStage));
+    assertThat("Unexpected history size.", history, hasSize(3));
+    assertThat("Unexpected historical review stage.", history.get(0).reviewStage(),
+        is(legacyStage));
+    assertThat("Unexpected admin entry review stage.", history.get(1).reviewStage(), nullValue());
+    assertThat("Unexpected reviewer entry review stage.", history.get(2).reviewStage(),
+        nullValue());
   }
 
   @ParameterizedTest
@@ -619,126 +623,32 @@ class AbstractAuditedFormTest {
   }
 
   @Test
-  void shouldSetReviewStageWhenCallingSetLifecycleStateWithReviewStage() {
-    ReviewStageStatus reviewStage = new ReviewStageStatus(0, "Triage");
-    form.setLifecycleState(SUBMITTED, null, null, 0, reviewStage);
-
-    assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(),
-        is(reviewStage));
-  }
-
-  @Test
-  void shouldSetNullReviewStageWhenCallingSetLifecycleStateWithNullReviewStage() {
-    form.setLifecycleState(SUBMITTED, null, null, 0, null);
-
-    assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(), nullValue());
-  }
-
-  @Test
-  void shouldSetNullReviewStageWhenCallingSetLifecycleStateWithoutReviewStage() {
+  void shouldNotSetReviewStageWhenSettingLifecycleState() {
     form.setLifecycleState(SUBMITTED, null, null, 0);
 
     assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(), nullValue());
   }
 
   @Test
-  void shouldAddReviewStageToHistoryWhenSettingLifecycleState() {
-    ReviewStageStatus stage0 = new ReviewStageStatus(0, "Triage");
-    ReviewStageStatus stage1 = new ReviewStageStatus(1, "Manager Review");
-
-    form.setLifecycleState(SUBMITTED, null, null, 0, stage0);
-    form.setLifecycleState(SUBMITTED, null, null, 0, stage1);
-
-    assertThat("Unexpected history review stage 0.",
-        form.getStatus().history().get(0).reviewStage(), is(stage0));
-    assertThat("Unexpected history review stage 1.",
-        form.getStatus().history().get(1).reviewStage(), is(stage1));
-  }
-
-  @Test
-  void shouldSetReviewStage() {
-    form.setLifecycleState(SUBMITTED);
-    ReviewStageStatus reviewStage = new ReviewStageStatus(0, "Triage");
-
-    form.setReviewStage(reviewStage);
-
-    assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(),
-        is(reviewStage));
-  }
-
-  @Test
-  void shouldSetNullReviewStage() {
-    form.setLifecycleState(SUBMITTED, null, null, 0, new ReviewStageStatus(0, "Triage"));
-
-    form.setReviewStage(null);
-
-    assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(), nullValue());
-  }
-
-  @Test
-  void shouldUpdateReviewStage() {
-    form.setLifecycleState(SUBMITTED, null, null, 0, new ReviewStageStatus(0, "Triage"));
-    ReviewStageStatus nextStage = new ReviewStageStatus(1, "Manager Review");
-
-    form.setReviewStage(nextStage);
-
-    assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(), is(nextStage));
-  }
-
-  @Test
-  void shouldRetainLifecycleStateWhenSettingReviewStage() {
-    form.setLifecycleState(SUBMITTED);
-
-    form.setReviewStage(new ReviewStageStatus(0, "Triage"));
-
-    assertThat("Unexpected lifecycle state.", form.getLifecycleState(), is(SUBMITTED));
-  }
-
-  @Test
-  void shouldRetainDetailWhenSettingReviewStage() {
-    StatusDetail detail = StatusDetail.builder().reason("a reason").message("a message").build();
-    form.setLifecycleState(SUBMITTED, detail, null, 0);
-
-    form.setReviewStage(new ReviewStageStatus(0, "Triage"));
-
-    assertThat("Unexpected detail.", form.getStatus().current().detail(), is(detail));
-  }
-
-  @Test
-  void shouldRetainRevisionWhenSettingReviewStage() {
-    form.setLifecycleState(SUBMITTED, null, null, 3);
-
-    form.setReviewStage(new ReviewStageStatus(0, "Triage"));
-
-    assertThat("Unexpected revision.", form.getStatus().current().revision(), is(3));
-  }
-
-  @Test
-  void shouldRetainAssigneesWhenSettingReviewStage() {
-    Person admin = Person.builder()
-        .name("Ad Min")
-        .email("ad.min@example.com")
-        .role("ADMIN")
-        .build();
-    Person reviewer = Person.builder()
-        .name("Re Viewer")
-        .email("re.viewer@example.com")
-        .role("REVIEWER")
+  void shouldNotCarryForwardLegacyReviewStageWhenSettingLifecycleState() {
+    ReviewStageStatus legacyStage = new ReviewStageStatus(0, "Triage");
+    StatusInfo legacyStatus = StatusInfo.builder()
+        .state(UNDER_REVIEW)
+        .reviewStage(legacyStage)
         .build();
     form.setStatus(Status.builder()
-        .current(StatusInfo.builder().state(SUBMITTED)
-            .assignedAdmin(admin)
-            .assignedReviewer(reviewer)
-            .build())
-        .history(List.of())
+        .current(legacyStatus)
+        .history(List.of(legacyStatus))
         .build());
 
-    form.setReviewStage(new ReviewStageStatus(0, "Triage"));
+    form.setLifecycleState(APPROVED, null, null, 0);
 
-    assertThat("Unexpected assigned admin.", form.getStatus().current().assignedAdmin(),
-        is(admin));
-    assertThat("Unexpected assigned reviewer.", form.getStatus().current().assignedReviewer(),
-        is(reviewer));
+    List<StatusInfo> history = form.getStatus().history();
+    assertThat("Unexpected current review stage.", form.getStatus().current().reviewStage(),
+        nullValue());
+    assertThat("Unexpected history size.", history, hasSize(2));
+    assertThat("Unexpected historical review stage.", history.get(0).reviewStage(),
+        is(legacyStage));
   }
 
   @Test
@@ -795,12 +705,9 @@ class AbstractAuditedFormTest {
     assertThat("Unexpected review outcome after reviewer assignment.",
         form.getStatus().current().reviewOutcome(), is(reviewOutcome));
 
-    form.setReviewStage(new ReviewStageStatus(0, "Triage"));
-    assertThat("Unexpected review outcome after review stage update.",
-        form.getStatus().current().reviewOutcome(), is(reviewOutcome));
     assertThat("Unexpected review outcome in status history.",
         form.getStatus().history().stream().map(StatusInfo::reviewOutcome).toList(),
-        is(List.of(reviewOutcome, reviewOutcome, reviewOutcome, reviewOutcome, reviewOutcome)));
+        is(List.of(reviewOutcome, reviewOutcome, reviewOutcome, reviewOutcome)));
   }
 
   @Test
@@ -828,106 +735,6 @@ class AbstractAuditedFormTest {
 
     ReviewOutcome historyReview2 = form.getStatus().history().get(1).reviewOutcome();
     assertThat("Unexpected review outcome in history.", historyReview2, nullValue());
-  }
-
-  @Test
-  void shouldAddReviewStageChangeToHistory() {
-    form.setLifecycleState(SUBMITTED);
-    ReviewStageStatus stage0 = new ReviewStageStatus(0, "Triage");
-    ReviewStageStatus stage1 = new ReviewStageStatus(1, "Manager Review");
-
-    form.setReviewStage(stage0);
-    form.setReviewStage(stage1);
-
-    List<StatusInfo> history = form.getStatus().history();
-    assertThat("Unexpected history count.", history, hasSize(3));
-    assertThat("Unexpected review stage in history entry 1.", history.get(1).reviewStage(),
-        is(stage0));
-    assertThat("Unexpected review stage in history entry 2.", history.get(2).reviewStage(),
-        is(stage1));
-  }
-
-  @Test
-  void shouldNotAffectSubmittedTimestampWhenSettingReviewStage() {
-    Instant submittedTime = Instant.parse("2026-01-01T10:00:00Z");
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder().state(SUBMITTED).build())
-        .submitted(submittedTime)
-        .history(List.of())
-        .build());
-
-    form.setReviewStage(new ReviewStageStatus(0, "Triage"));
-
-    assertThat("Unexpected submitted timestamp.", form.getStatus().submitted(), is(submittedTime));
-  }
-
-  @Test
-  void shouldSetReviewStageWhenStatusIsNull() {
-    form.setStatus(null);
-    ReviewStageStatus reviewStage = new ReviewStageStatus(0, "Triage");
-
-    form.setReviewStage(reviewStage);
-
-    assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(),
-        is(reviewStage));
-  }
-
-  @Test
-  void shouldSetReviewStageWhenCurrentStatusIsMissing() {
-    form.setStatus(Status.builder().build());
-    ReviewStageStatus reviewStage = new ReviewStageStatus(0, "Triage");
-
-    form.setReviewStage(reviewStage);
-
-    assertThat("Unexpected review stage.", form.getStatus().current().reviewStage(),
-        is(reviewStage));
-  }
-
-  @Test
-  void shouldSetProvidedDetailWhenCallingSetReviewStageWithDetailAndModifiedBy() {
-    form.setLifecycleState(SUBMITTED);
-    StatusDetail newDetail = StatusDetail.builder().reason("Triage done").message("notes").build();
-    Person modifiedBy = Person.builder().name("Ad Min").email("ad@test.com").role("ADMIN").build();
-
-    form.setReviewStage(new ReviewStageStatus(1, "Manager Review"), newDetail, modifiedBy);
-
-    assertThat("Unexpected detail.", form.getStatus().current().detail(), is(newDetail));
-  }
-
-  @Test
-  void shouldSetNullDetailWhenCallingSetReviewStageWithNullDetail() {
-    StatusDetail existingDetail = StatusDetail.builder().reason("existing").build();
-    form.setLifecycleState(SUBMITTED, existingDetail, null, 0);
-
-    form.setReviewStage(new ReviewStageStatus(1, "Manager Review"), null, null);
-
-    assertThat("Unexpected detail after null.", form.getStatus().current().detail(), nullValue());
-  }
-
-  @Test
-  void shouldSetProvidedModifiedByWhenCallingSetReviewStageWithModifiedBy() {
-    form.setLifecycleState(SUBMITTED);
-    Person modifiedBy = Person.builder().name("Ad Min").email("ad@test.com").role("ADMIN").build();
-
-    form.setReviewStage(new ReviewStageStatus(1, "Manager Review"), null, modifiedBy);
-
-    assertThat("Unexpected modifiedBy.", form.getStatus().current().modifiedBy(), is(modifiedBy));
-  }
-
-  @Test
-  void shouldNotAffectSubmittedTimestampWhenCallingSetReviewStageWithDetailAndModifiedBy() {
-    Instant submittedTime = Instant.parse("2026-01-01T10:00:00Z");
-    form.setStatus(Status.builder()
-        .current(StatusInfo.builder().state(SUBMITTED).build())
-        .submitted(submittedTime)
-        .history(List.of())
-        .build());
-    Person modifiedBy = Person.builder().name("Ad Min").email("ad@test.com").role("ADMIN").build();
-
-    form.setReviewStage(new ReviewStageStatus(1, "Manager Review"),
-        StatusDetail.builder().reason("done").build(), modifiedBy);
-
-    assertThat("Unexpected submitted timestamp.", form.getStatus().submitted(), is(submittedTime));
   }
 
   @ParameterizedTest
@@ -983,21 +790,6 @@ class AbstractAuditedFormTest {
         roleForm.getStatus().current().responsibleRole(), is(ResponsibleRole.REVIEWER));
   }
 
-  @Test
-  void shouldResolveResponsibleRoleFromNewStatusEntryWhenSettingReviewStage() {
-    RoleResolvingForm roleForm = new RoleResolvingForm();
-    roleForm.setLifecycleState(UNDER_REVIEW);
-    ReviewStageStatus reviewStage = new ReviewStageStatus(1, "Stage 2");
-
-    roleForm.setReviewStage(reviewStage);
-
-    assertThat("Unexpected resolution count.", roleForm.resolvedFrom.size(), is(2));
-    assertThat("Unexpected resolved review stage.", roleForm.resolvedFrom.get(1).reviewStage(),
-        is(reviewStage));
-    assertThat("Unexpected current responsible role.",
-        roleForm.getStatus().current().responsibleRole(), is(ResponsibleRole.ADMIN));
-  }
-
   @ParameterizedTest
   @EnumSource(LifecycleState.class)
   void shouldRecordNullResponsibleRoleByDefaultWhenSettingLifecycleState(LifecycleState state) {
@@ -1010,13 +802,12 @@ class AbstractAuditedFormTest {
   }
 
   @Test
-  void shouldRecordNullResponsibleRoleByDefaultWhenSettingAssigneesAndReviewStage() {
+  void shouldRecordNullResponsibleRoleByDefaultWhenSettingAssignees() {
     form.setLifecycleState(SUBMITTED);
     Person person = Person.builder().name("Ad Min").build();
 
     form.setAssignedAdmin(person, person);
     form.setAssignedReviewer(person, person);
-    form.setReviewStage(new ReviewStageStatus(0, "Stage 1"));
 
     form.getStatus().history().forEach(info ->
         assertThat("Unexpected history responsible role.", info.responsibleRole(), nullValue()));

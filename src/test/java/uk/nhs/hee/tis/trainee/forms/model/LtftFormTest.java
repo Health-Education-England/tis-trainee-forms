@@ -230,10 +230,6 @@ class LtftFormTest {
     form.setAssignedAdmin(Person.builder().name("Ad Min").build(), null);
     assertThat("Unexpected responsible role after admin assigned.",
         form.getStatus().current().responsibleRole(), is(ResponsibleRole.ADMIN));
-
-    form.setReviewStage(new ReviewStageStatus(1, "Stage 2"));
-    assertThat("Unexpected responsible role after review stage set.",
-        form.getStatus().current().responsibleRole(), is(ResponsibleRole.ADMIN));
   }
 
   @Test
@@ -249,17 +245,6 @@ class LtftFormTest {
     form.setLifecycleState(LifecycleState.SUBMITTED);
     assertThat("Unexpected responsible role after resubmit.",
         form.getStatus().current().responsibleRole(), is(ResponsibleRole.REVIEWER));
-  }
-
-  @Test
-  void shouldRecordResponsibleRoleWhenReviewStageSet() {
-    LtftForm form = new LtftForm();
-    form.setLifecycleState(LifecycleState.UNDER_REVIEW);
-
-    form.setReviewStage(new ReviewStageStatus(1, "Stage 2"));
-
-    assertThat("Unexpected current responsible role.",
-        form.getStatus().current().responsibleRole(), is(ResponsibleRole.ADMIN));
   }
 
   /**

@@ -172,7 +172,7 @@ public class WithdrawLegacyLtft {
       }
 
       form.setLifecycleState(LifecycleState.WITHDRAWN, statusDetail, modifiedBy,
-          form.getRevision(), null);
+          form.getRevision());
       ltftFormRepository.save(form);
 
       withdrawnCount++;

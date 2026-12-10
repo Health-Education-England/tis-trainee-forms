@@ -44,7 +44,6 @@ import java.time.ZoneId;
 import java.util.AbstractMap.SimpleEntry;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -78,7 +77,6 @@ import uk.nhs.hee.tis.trainee.forms.dto.LtftFormDto.StatusDto.LftfStatusInfoDeta
 import uk.nhs.hee.tis.trainee.forms.dto.LtftReviewOutcomeDto;
 import uk.nhs.hee.tis.trainee.forms.dto.LtftSummaryDto;
 import uk.nhs.hee.tis.trainee.forms.dto.PersonDto;
-import uk.nhs.hee.tis.trainee.forms.dto.ReviewWorkflowDto;
 import uk.nhs.hee.tis.trainee.forms.dto.enumeration.EmailValidityType;
 import uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState;
 import uk.nhs.hee.tis.trainee.forms.dto.identity.AdminIdentity;
@@ -88,7 +86,6 @@ import uk.nhs.hee.tis.trainee.forms.mapper.LtftMapper;
 import uk.nhs.hee.tis.trainee.forms.model.AbstractAuditedForm.Status.StatusDetail;
 import uk.nhs.hee.tis.trainee.forms.model.LtftForm;
 import uk.nhs.hee.tis.trainee.forms.model.Person;
-import uk.nhs.hee.tis.trainee.forms.model.ReviewStageStatus;
 import uk.nhs.hee.tis.trainee.forms.model.content.CctChange;
 import uk.nhs.hee.tis.trainee.forms.model.content.LtftContent;
 import uk.nhs.hee.tis.trainee.forms.model.content.LtftContent.ExceptionalReasons;
@@ -108,7 +105,6 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
 
   private static final String FORM_OBJECT_NAME = "LtftForm";
   private static final String METHOD_UPDATE_STATUS = "updateStatus";
-  private static final String METHOD_ADVANCE_REVIEW_STAGE = "advanceReviewStage";
   private static final String METHOD_RECORD_REVIEW_OUTCOME = "recordReviewOutcome";
 
   private static final int MINIMUM_NOTICE_DAYS = 7 * 16; // 16 weeks in days
@@ -125,7 +121,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
   /**
    * The single actor permitted to perform particular lifecycle transitions, keyed by source state
    * then target state. A transition absent from this map is not actor-restricted and is governed
-   * solely by the {@link LifecycleState} graph and review-stage rules. This is the single
+   * solely by the {@link LifecycleState} graph. This is the single
    * declarative source of truth for the actor-dependent transition rules.
    *
    * <p>Note: {@code DRAFT -> DELETED} is also trainee-only, but is enforced separately in
@@ -165,7 +161,6 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
   private final String ltftContentUpdateTopic;
 
   private final SubmissionHistoryService<LtftForm> ltftSubmissionHistoryService;
-  private final ReviewStageService reviewStageService;
   private final ZoneId timezone;
 
   /**
@@ -183,7 +178,6 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
    * @param ltftStatusUpdateTopic        The SNS topic for LTFT status updates.
    * @param ltftContentUpdateTopic       The SNS topic for LTFT content updates.
    * @param ltftSubmissionHistoryService The service for LTFT submission history.
-   * @param reviewStageService           The service for managing review stage transitions.
    */
   public LtftService(AdminIdentity adminIdentity, TraineeIdentity traineeIdentity,
       LtftFormRepository ltftFormRepository, MongoTemplate mongoTemplate, ObjectMapper objectMapper,
@@ -192,7 +186,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
       @Value("${application.aws.sns.ltft-status-updated}") String ltftStatusUpdateTopic,
       @Value("${application.aws.sns.ltft-content-updated}") String ltftContentUpdateTopic,
       SubmissionHistoryService<LtftForm> ltftSubmissionHistoryService,
-      ReviewStageService reviewStageService, @Value("${application.timezone}") ZoneId timezone) {
+      @Value("${application.timezone}") ZoneId timezone) {
     super(ltftFormRepository, ltftSubmissionHistoryService);
 
     this.adminIdentity = adminIdentity;
@@ -207,7 +201,6 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
     this.ltftContentUpdateTopic = ltftContentUpdateTopic;
     this.ltftSubmissionHistoryService = ltftSubmissionHistoryService;
     this.eventBroadcastService = eventBroadcastService;
-    this.reviewStageService = reviewStageService;
     this.timezone = timezone;
   }
 
@@ -335,14 +328,8 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
                   .build();
               ltft.setRevision(ltft.getRevision() + 1);
 
-              // Preserve the form's active review stage: a patch keeps the form UNDER_REVIEW, so
-              // the 4-arg overload (which clears the review stage) would drop the current workflow
-              // position, breaking stage advancement and terminal transitions.
-              ReviewStageStatus currentReviewStage =
-                  ltft.getStatus() != null && ltft.getStatus().current() != null
-                      ? ltft.getStatus().current().reviewStage() : null;
               ltft.setLifecycleState(ltft.getLifecycleState(), statusDetail, modifiedBy,
-                  ltft.getRevision(), currentReviewStage);
+                  ltft.getRevision());
               ltft = ltftFormRepository.save(ltft);
               ltftSubmissionHistoryService.takeSnapshot(ltft);
 
@@ -809,7 +796,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
     Optional<LtftForm> optForm = findFormForAdmin(formId);
 
     if (optForm.isEmpty()) {
-      log.warn("Could not get review workflow for form {} since no form exists for {} [{}]",
+      log.warn("Could not start review for form {} since no form exists for {} [{}]",
           formId, filterTypeLabel(), filterScopeValue());
       return Optional.empty();
     }
@@ -852,189 +839,6 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
   }
 
   /**
-   * Get the review workflow state for an LTFT form associated with the calling admin's local
-   * office.
-   *
-   * @param formId The ID of the form.
-   * @return The workflow DTO, or empty if no form was found for the admin's DBCs.
-   */
-  public Optional<ReviewWorkflowDto> getReviewWorkflow(UUID formId) {
-    log.info("Getting review workflow for LTFT form {} as admin [{}]", formId,
-        adminIdentity.getEmail());
-    Optional<LtftForm> optForm = findFormForAdmin(formId);
-
-    if (optForm.isEmpty()) {
-      log.warn("Could not get review workflow for form {} since no form exists for {} [{}]",
-          formId, filterTypeLabel(), filterScopeValue());
-      return Optional.empty();
-    }
-
-    return Optional.of(reviewStageService.getWorkflowDto(optForm.get()));
-  }
-
-  /**
-   * Get a deduplicated set of review stage labels relevant to the user's group DBCs.
-   *
-   * <p>This includes all <em>enabled</em> configured stages, the implicit "Review complete"
-   * terminal stage (when at least one enabled stage exists), plus any <em>disabled</em> stages that
-   * currently have LTFT forms in them (i.e. forms that entered the stage before it was disabled).
-   *
-   * @return A set of deduplicated review stage labels.
-   */
-  public Set<String> getReviewStageLabels() {
-    List<String> filteredDbcs;
-    if (hasAssignedProgrammes()) {
-      Set<String> programmes = adminIdentity.getProgrammes();
-      log.info("Filtering DBCs by programme for HEE Programme Admin {}: {}",
-          adminIdentity.getEmail(), programmes);
-
-      Query query = new Query(
-          Criteria.where("content.programmeMembership.programmeNumber").in(programmes));
-      filteredDbcs = mongoTemplate.findDistinct(
-          query, FORM_ATTRIBUTE_PM_DBC,
-          LtftForm.class, String.class);
-    } else {
-      filteredDbcs = adminIdentity.getGroups().stream().toList();
-    }
-    log.info("Getting review stage labels for DBCs {}", filteredDbcs);
-    Set<String> labels = new LinkedHashSet<>(
-        reviewStageService.getEnabledStageLabels(filteredDbcs));
-
-    // Include the implicit terminal stage when at least one enabled stage exists.
-    if (!labels.isEmpty()) {
-      labels.add(ReviewStageService.TERMINAL_STAGE_LABEL);
-    }
-
-    Set<String> disabledLabels = new LinkedHashSet<>(
-        reviewStageService.getDisabledStageLabels(filteredDbcs));
-    // Remove labels already present from the enabled set to avoid unnecessary queries.
-    disabledLabels.removeAll(labels);
-
-    if (!disabledLabels.isEmpty()) {
-      List<LtftForm> forms = ltftFormRepository
-          .findByContent_ProgrammeMembership_DesignatedBodyCodeInAndStatus_Current_ReviewStage_LabelIn(
-              filteredDbcs, disabledLabels);
-      forms.stream()
-          .map(f -> f.getStatus().current().reviewStage().label())
-          .forEach(labels::add);
-    }
-
-    log.info("Found {} review stage labels for DBCs {}: {}", labels.size(), filteredDbcs, labels);
-    return labels;
-  }
-
-  /**
-   * Advance the review stage of an LTFT form for the calling admin's local office.
-   *
-   * <p>Delegates to {@link #advanceReviewStage(UUID, LftfStatusInfoDetailDto)} with no detail.
-   *
-   * @param formId The ID of the form to advance.
-   * @return The updated LTFT application, or empty if the form was not found or does not belong to
-   *     the admin's local office.
-   * @throws MethodArgumentNotValidException If the form is not currently SUBMITTED or is already at
-   *                                         the final review stage.
-   */
-  public Optional<LtftFormDto> advanceReviewStage(UUID formId)
-      throws MethodArgumentNotValidException {
-    return advanceReviewStage(formId, null);
-  }
-
-  /**
-   * Advance the review stage of an LTFT form for the calling admin's local office.
-   *
-   * <p>If the form is already at its final configured review stage this action is rejected.
-   * Transitioning to APPROVED or another terminal state must be performed via
-   * {@link #updateStatusAsAdmin(UUID, LifecycleState, LftfStatusInfoDetailDto)}.
-   *
-   * @param formId The ID of the form to advance.
-   * @param detail Optional detail to record alongside the stage change.
-   * @return The updated LTFT application, or empty if the form was not found or does not belong to
-   *     the admin's local office.
-   * @throws MethodArgumentNotValidException If the form is not currently SUBMITTED or is already at
-   *                                         the final review stage.
-   */
-  public Optional<LtftFormDto> advanceReviewStage(UUID formId,
-      @Nullable LftfStatusInfoDetailDto detail) throws MethodArgumentNotValidException {
-    log.warn("Advancing review stage of LTFT form {} for admin [{}] with {} [{}]",
-        formId, adminIdentity.getEmail(), filterTypeLabel(), filterScopeValue());
-
-    Optional<LtftForm> optForm = findFormForAdmin(formId);
-
-    if (optForm.isEmpty()) {
-      log.warn("Could not advance review stage for form {} since no form exists with this ID "
-              + "for {} [{}]",
-          formId, filterTypeLabel(), filterScopeValue());
-      return Optional.empty();
-    }
-
-    LtftForm form = optForm.get();
-
-    if (form.getStatus() == null || form.getStatus().current() == null
-        || form.getStatus().current().state() != UNDER_REVIEW) {
-      log.warn("Cannot advance review stage of form {} as it is not currently UNDER_REVIEW.",
-          formId);
-      BeanPropertyBindingResult result = new BeanPropertyBindingResult(form, "form");
-      result.addError(new FieldError(FORM_OBJECT_NAME, FORM_ATTRIBUTE_FORM_STATUS,
-          "review stage can only be advanced when the form is UNDER_REVIEW"));
-      try {
-        MethodParameter parameter = new MethodParameter(
-            this.getClass().getDeclaredMethod(METHOD_ADVANCE_REVIEW_STAGE, UUID.class,
-                LftfStatusInfoDetailDto.class), 0);
-        throw new MethodArgumentNotValidException(parameter, result);
-      } catch (NoSuchMethodException e) {
-        throw new IllegalStateException("Unable to reflect advanceReviewStage method.", e);
-      }
-    }
-
-    if (form.getStatus().current().reviewStage() == null) {
-      log.warn("Cannot advance review stage of form {} as it has no active review stage.",
-          formId);
-      BeanPropertyBindingResult result = new BeanPropertyBindingResult(form, "form");
-      result.addError(new FieldError(FORM_OBJECT_NAME, FORM_ATTRIBUTE_FORM_STATUS,
-          "review stage can only be advanced from an active review stage"));
-      try {
-        MethodParameter parameter = new MethodParameter(
-            this.getClass().getDeclaredMethod(METHOD_ADVANCE_REVIEW_STAGE, UUID.class,
-                LftfStatusInfoDetailDto.class), 0);
-        throw new MethodArgumentNotValidException(parameter, result);
-      } catch (NoSuchMethodException e) {
-        throw new IllegalStateException("Unable to reflect advanceReviewStage method.", e);
-      }
-    }
-
-    Optional<ReviewStageStatus> nextStage = reviewStageService.resolveAdvance(form);
-
-    if (nextStage.isPresent()) {
-      // Advance within SUBMITTED to the next stage.
-      Person modifiedBy = Person.builder()
-          .name(adminIdentity.getName())
-          .email(adminIdentity.getEmail())
-          .role(adminIdentity.getRole())
-          .build();
-      StatusDetail detailEntity = mapper.toStatusDetail(detail);
-      form.setReviewStage(nextStage.get(), detailEntity, modifiedBy);
-      LtftForm savedForm = ltftFormRepository.save(form);
-      return Optional.of(mapper.toDto(savedForm));
-    } else {
-      // Already at the final stage — advancing further is not permitted via this action.
-      // Use updateStatus to transition to APPROVED (or other states) from the final stage.
-      log.warn("Cannot advance review stage of form {} as it is already at the final stage.",
-          formId);
-      BeanPropertyBindingResult result = new BeanPropertyBindingResult(form, "form");
-      result.addError(new FieldError(FORM_OBJECT_NAME, FORM_ATTRIBUTE_FORM_STATUS,
-          "review stage cannot be advanced past the final stage"));
-      try {
-        MethodParameter parameter = new MethodParameter(
-            this.getClass().getDeclaredMethod(METHOD_ADVANCE_REVIEW_STAGE, UUID.class,
-                LftfStatusInfoDetailDto.class), 0);
-        throw new MethodArgumentNotValidException(parameter, result);
-      } catch (NoSuchMethodException e) {
-        throw new IllegalStateException("Unable to reflect advanceReviewStage method.", e);
-      }
-    }
-  }
-
-  /**
    * Update the status of the LTFT, the current status and history will both be updated.
    *
    * @param form        The form to update the status of.
@@ -1052,22 +856,19 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
     validateLifecycleTransition(form, targetState);
     validateActorForTransition(form, targetState, actor);
     validateStatusDetail(form, targetState, detail);
-    validateReviewStageTransition(form, targetState);
 
     if (targetState.isIncrementsRevision()) {
       form.setRevision(form.getRevision() + 1);
     }
 
     StatusDetail detailEntity = mapper.toStatusDetail(detail);
-    ReviewStageStatus reviewStage = reviewStageService.resolveReviewStageForTransition(form,
-        targetState);
 
     Person modifiedBy = Person.builder()
         .name(identity.getName())
         .email(identity.getEmail())
         .role(identity.getRole())
         .build();
-    form.setLifecycleState(targetState, detailEntity, modifiedBy, form.getRevision(), reviewStage);
+    form.setLifecycleState(targetState, detailEntity, modifiedBy, form.getRevision());
 
     assignFormRefIfNew(form, targetState);
     calculateNonExceptionalStartDate(form, targetState);
@@ -1109,8 +910,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
    * @param currentState The form's current lifecycle state.
    * @param targetState  The intended target lifecycle state.
    * @return The single {@link Actor} permitted to perform the transition, or {@code null} if the
-   *     transition is not actor-restricted (governed solely by the {@link LifecycleState} graph and
-   *     review-stage rules).
+   *     transition is not actor-restricted (governed solely by the {@link LifecycleState} graph).
    */
   static Actor requiredActorFor(LifecycleState currentState, LifecycleState targetState) {
     return TRANSITION_ACTORS.getOrDefault(currentState, Map.of()).get(targetState);
@@ -1163,32 +963,6 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
       result.addError(new FieldError("StatusInfo", field,
           "must not be null when transitioning to %s".formatted(targetState)));
       throw buildUpdateStatusException(result, 4);
-    }
-  }
-
-  /**
-   * Validate that the form's current review stage permits a transition to the target state.
-   *
-   * <p>This method is only called after {@link #validateLifecycleTransition}, which guarantees
-   * that {@code form.getStatus()} and {@code form.getStatus().current()} are non-null (a null
-   * current state would have caused {@code canTransitionTo} to return false and thrown before
-   * reaching this point).
-   *
-   * @param form        The form being updated.
-   * @param targetState The intended target lifecycle state.
-   * @throws MethodArgumentNotValidException If the review stage does not allow this transition.
-   */
-  private void validateReviewStageTransition(LtftForm form, LifecycleState targetState)
-      throws MethodArgumentNotValidException {
-    if (form.getStatus().current().state() == UNDER_REVIEW
-        && !reviewStageService.canTransitionToLifecycleState(form, targetState)) {
-      log.warn("Form {} cannot transition from review stage {} to {}.",
-          form.getId(), form.getStatus().current().reviewStage(), targetState);
-
-      BeanPropertyBindingResult result = new BeanPropertyBindingResult(form, "form");
-      result.addError(new FieldError(FORM_OBJECT_NAME, FORM_ATTRIBUTE_FORM_STATUS,
-          "can not be transitioned to %s from the current review stage".formatted(targetState)));
-      throw buildUpdateStatusException(result, 1);
     }
   }
 
@@ -1314,7 +1088,6 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
             case "personalDetails.surname" -> "content.personalDetails.surname";
             case "programmeName" -> "content.programmeMembership.name";
             case "responsibleRole" -> LtftForm.RESPONSIBLE_ROLE_FIELD;
-            case "reviewStage" -> "status.current.reviewStage.label";
             case "status" -> FORM_ATTRIBUTE_FORM_STATUS;
             case "traineeId" -> "traineeTisId";
             default -> null;

@@ -434,7 +434,9 @@ public record LtftFormDto(
      * @param modifiedBy       The Person who made this status change.
      * @param timestamp        The timestamp of the status change.
      * @param revision         The revision number associated with this status change.
-     * @param reviewStage      The review stage associated with this status change, if any.
+     * @param reviewStage      The historical review stage associated with this status change, if
+     *                         any. Review stages have been retired, so this is always null for
+     *                         the current status and only populated for older history entries.
      * @param reviewOutcome    The review outcome recorded by the reviewer, if any.
      * @param responsibleRole  The role responsible for progressing the form at this status, if
      *                         any. Derived from the form, so ignored when provided.
