@@ -583,6 +583,64 @@ class LtftServiceTest {
   }
 
   @Test
+  void shouldApplyPreApprovedPresetFilterWhenCountingAdminLtfts() {
+    service.getAdminLtftCount(Map.of("presetFilter", "PRE_APPROVED"));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    assertThat("Unexpected filter count.", queryObject.keySet(), hasSize(3));
+
+    String reviewOutcome = queryObject.getString("status.current.reviewOutcome.outcome");
+    assertThat("Unexpected filter value.", reviewOutcome, is("RECOMMEND_APPROVAL"));
+  }
+
+  @Test
+  void shouldCombinePresetFilterWithUserFiltersWhenCountingAdminLtfts() {
+    service.getAdminLtftCount(Map.of(
+        "presetFilter", "PRE_APPROVED",
+        "responsibleRole", "ADMIN"
+    ));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    assertThat("Unexpected filter count.", queryObject.keySet(), hasSize(4));
+
+    String reviewOutcome = queryObject.getString("status.current.reviewOutcome.outcome");
+    assertThat("Unexpected filter value.", reviewOutcome, is("RECOMMEND_APPROVAL"));
+
+    String responsibleRole = queryObject.getString("status.current.responsibleRole");
+    assertThat("Unexpected filter value.", responsibleRole, is("ADMIN"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"UNKNOWN_PRESET", " "})
+  void shouldIgnoreUnsupportedPresetFilterWhenCountingAdminLtfts(String presetFilter) {
+    service.getAdminLtftCount(Map.of("presetFilter", presetFilter));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).count(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    assertThat("Unexpected filter count.", queryObject.keySet(), hasSize(2));
+  }
+
+  @Test
+  void shouldApplyPreApprovedPresetFilterWhenGettingAdminLtftSummaries() {
+    service.getAdminLtftSummaries(Map.of("presetFilter", "PRE_APPROVED"), PageRequest.of(0, 1));
+
+    ArgumentCaptor<Query> queryCaptor = ArgumentCaptor.captor();
+    verify(mongoTemplate).find(queryCaptor.capture(), eq(LtftForm.class));
+
+    Document queryObject = queryCaptor.getValue().getQueryObject();
+    String reviewOutcome = queryObject.getString("status.current.reviewOutcome.outcome");
+    assertThat("Unexpected filter value.", reviewOutcome, is("RECOMMEND_APPROVAL"));
+  }
+
+  @Test
   void shouldApplyDbcUserFilterAlongsideDbcAccessWhenCountingAdminLtfts() {
     service.getAdminLtftCount(Map.of("designatedBodyCode", "dbc1"));
 
