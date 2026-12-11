@@ -86,6 +86,7 @@ import uk.nhs.hee.tis.trainee.forms.mapper.LtftMapper;
 import uk.nhs.hee.tis.trainee.forms.model.AbstractAuditedForm.Status.StatusDetail;
 import uk.nhs.hee.tis.trainee.forms.model.LtftForm;
 import uk.nhs.hee.tis.trainee.forms.model.Person;
+import uk.nhs.hee.tis.trainee.forms.model.ReviewOutcome.Outcome;
 import uk.nhs.hee.tis.trainee.forms.model.content.CctChange;
 import uk.nhs.hee.tis.trainee.forms.model.content.LtftContent;
 import uk.nhs.hee.tis.trainee.forms.model.content.LtftContent.ExceptionalReasons;
@@ -102,10 +103,15 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
   protected static final String FORM_ATTRIBUTE_TPD_STATUS = "content.discussions.tpdStatus";
   protected static final String FORM_ATTRIBUTE_PM_DBC =
       "content.programmeMembership.designatedBodyCode";
+  protected static final String FORM_ATTRIBUTE_REVIEW_OUTCOME =
+      "status.current.reviewOutcome.outcome";
 
   private static final String FORM_OBJECT_NAME = "LtftForm";
   private static final String METHOD_UPDATE_STATUS = "updateStatus";
   private static final String METHOD_RECORD_REVIEW_OUTCOME = "recordReviewOutcome";
+
+  private static final String PRESET_FILTER_PARAM = "presetFilter";
+  private static final String PRESET_FILTER_PRE_APPROVED = "PRE_APPROVED";
 
   private static final int MINIMUM_NOTICE_DAYS = 7 * 16; // 16 weeks in days
 
@@ -1110,12 +1116,37 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
           }
         });
 
+    // Apply any preset filter, for conditions which cannot be expressed as standard field filters.
+    Criteria presetCriteria = buildPresetFilterCriteria(filterParams.get(PRESET_FILTER_PARAM));
+    if (presetCriteria != null) {
+      query.addCriteria(presetCriteria);
+    }
+
     // Restrict results based on the admin's role.
     Criteria accessCriteria = buildAdminAccessCriteria();
     query.addCriteria(dbcFilters.isEmpty() ? accessCriteria
         : new Criteria().andOperator(accessCriteria, dbcFilters.get(0)));
 
     return query;
+  }
+
+  /**
+   * Build the criteria for a preset filter. Preset filters cover conditions which cannot be
+   * expressed as standard field filters, and are combined with any standard filters supplied.
+   *
+   * @param presetFilter The name of the preset filter, may be null.
+   * @return The criteria for the preset filter, or null if the preset is missing or unsupported.
+   */
+  private Criteria buildPresetFilterCriteria(@Nullable String presetFilter) {
+    if (presetFilter == null || presetFilter.isBlank()) {
+      return null;
+    }
+
+    return switch (presetFilter) {
+      case PRESET_FILTER_PRE_APPROVED -> Criteria.where(FORM_ATTRIBUTE_REVIEW_OUTCOME)
+          .is(Outcome.RECOMMEND_APPROVAL.name());
+      default -> null;
+    };
   }
 
   /**

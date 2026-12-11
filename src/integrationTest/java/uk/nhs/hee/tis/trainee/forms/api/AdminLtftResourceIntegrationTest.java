@@ -732,6 +732,63 @@ class AdminLtftResourceIntegrationTest {
         .andExpect(content().string(String.valueOf(2)));
   }
 
+  @Test
+  void shouldFilterByPreApprovedPresetFilter() throws Exception {
+    Person reviewer = Person.builder().name("Re Viewer").role("REVIEWER").build();
+
+    LtftForm preApproved = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    preApproved.setAssignedReviewer(reviewer, null);
+    preApproved.setReviewOutcome(ReviewOutcome.builder()
+        .outcome(Outcome.RECOMMEND_APPROVAL)
+        .outcomeComments("Meets the approval criteria")
+        .build(), null);
+
+    LtftForm recommendedRejection = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    recommendedRejection.setAssignedReviewer(reviewer, null);
+    recommendedRejection.setReviewOutcome(ReviewOutcome.builder()
+        .outcome(Outcome.RECOMMEND_REJECTION)
+        .outcomeComments("Does not meet the approval criteria")
+        .build(), null);
+
+    LtftForm awaitingReview = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    awaitingReview.setAssignedReviewer(reviewer, null);
+
+    LtftForm noReviewer = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    template.insertAll(List.of(preApproved, recommendedRejection, awaitingReview, noReviewer));
+
+    mockMvc.perform(get("/api/admin/ltft")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("responsibleRole", ResponsibleRole.ADMIN.name())
+            .param("presetFilter", "PRE_APPROVED"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentType(APPLICATION_JSON))
+        .andExpect(jsonPath("$.content", hasSize(1)))
+        .andExpect(jsonPath("$.content[0].id", is(preApproved.getId().toString())))
+        .andExpect(jsonPath("$.content[0].responsibleRole", is(ResponsibleRole.ADMIN.name())))
+        .andExpect(jsonPath("$.page.totalElements", is(1)));
+
+    mockMvc.perform(get("/api/admin/ltft/count")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("responsibleRole", ResponsibleRole.ADMIN.name())
+            .param("presetFilter", "PRE_APPROVED"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(String.valueOf(1)));
+  }
+
+  @Test
+  void shouldIgnoreUnsupportedPresetFilter() throws Exception {
+    template.insertAll(List.of(
+        createLtftForm(SUBMITTED, DBC_1, null),
+        createLtftForm(UNDER_REVIEW, DBC_1, null)
+    ));
+
+    mockMvc.perform(get("/api/admin/ltft/count")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("presetFilter", "UNKNOWN_PRESET"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(String.valueOf(2)));
+  }
+
   @ParameterizedTest
   @NullAndEmptySource
   void shouldReturnNoSummariesWhenNoLtfts(String statusFilter) throws Exception {
