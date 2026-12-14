@@ -509,6 +509,7 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
+      reviewOutcome | status.current.reviewOutcome.outcome
       status | status.current.state
       traineeId | traineeTisId
       """)
@@ -539,6 +540,7 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
+      reviewOutcome | status.current.reviewOutcome.outcome
       status | status.current.state
       traineeId | traineeTisId
       """)
@@ -865,6 +867,7 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
+      reviewOutcome | status.current.reviewOutcome.outcome
       status | status.current.state
       traineeId | traineeTisId
       """)
@@ -898,6 +901,7 @@ class LtftServiceTest {
       personalDetails.surname | content.personalDetails.surname
       programmeName | content.programmeMembership.name
       responsibleRole | status.current.responsibleRole
+      reviewOutcome | status.current.reviewOutcome.outcome
       status | status.current.state
       traineeId | traineeTisId
       """)

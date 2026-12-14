@@ -102,6 +102,8 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
   protected static final String FORM_ATTRIBUTE_TPD_STATUS = "content.discussions.tpdStatus";
   protected static final String FORM_ATTRIBUTE_PM_DBC =
       "content.programmeMembership.designatedBodyCode";
+  protected static final String FORM_ATTRIBUTE_REVIEW_OUTCOME =
+      "status.current.reviewOutcome.outcome";
 
   private static final String FORM_OBJECT_NAME = "LtftForm";
   private static final String METHOD_UPDATE_STATUS = "updateStatus";
@@ -1088,6 +1090,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
             case "personalDetails.surname" -> "content.personalDetails.surname";
             case "programmeName" -> "content.programmeMembership.name";
             case "responsibleRole" -> LtftForm.RESPONSIBLE_ROLE_FIELD;
+            case "reviewOutcome" -> FORM_ATTRIBUTE_REVIEW_OUTCOME;
             case "status" -> FORM_ATTRIBUTE_FORM_STATUS;
             case "traineeId" -> "traineeTisId";
             default -> null;

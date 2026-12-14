@@ -732,6 +732,91 @@ class AdminLtftResourceIntegrationTest {
         .andExpect(content().string(String.valueOf(2)));
   }
 
+  @Test
+  void shouldFilterByReviewOutcome() throws Exception {
+    Person reviewer = Person.builder().name("Re Viewer").role("REVIEWER").build();
+
+    LtftForm recommendedApproval = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    recommendedApproval.setAssignedReviewer(reviewer, null);
+    recommendedApproval.setReviewOutcome(ReviewOutcome.builder()
+        .outcome(Outcome.RECOMMEND_APPROVAL)
+        .outcomeComments("Meets the approval criteria")
+        .build(), null);
+
+    LtftForm recommendedRejection = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    recommendedRejection.setAssignedReviewer(reviewer, null);
+    recommendedRejection.setReviewOutcome(ReviewOutcome.builder()
+        .outcome(Outcome.RECOMMEND_REJECTION)
+        .outcomeComments("Does not meet the approval criteria")
+        .build(), null);
+
+    LtftForm awaitingReview = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    awaitingReview.setAssignedReviewer(reviewer, null);
+
+    template.insertAll(List.of(recommendedApproval, recommendedRejection, awaitingReview));
+
+    mockMvc.perform(get("/api/admin/ltft")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("reviewOutcome", Outcome.RECOMMEND_APPROVAL.name()))
+        .andExpect(status().isOk())
+        .andExpect(content().contentType(APPLICATION_JSON))
+        .andExpect(jsonPath("$.content", hasSize(1)))
+        .andExpect(jsonPath("$.content[0].id", is(recommendedApproval.getId().toString())));
+
+    mockMvc.perform(get("/api/admin/ltft/count")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("reviewOutcome", Outcome.RECOMMEND_REJECTION.name()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(String.valueOf(1)));
+
+    mockMvc.perform(get("/api/admin/ltft")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("reviewOutcome",
+                Outcome.RECOMMEND_APPROVAL.name() + "," + Outcome.RECOMMEND_REJECTION.name()))
+        .andExpect(status().isOk())
+        .andExpect(content().contentType(APPLICATION_JSON))
+        .andExpect(jsonPath("$.content", hasSize(2)))
+        .andExpect(jsonPath("$.content[*].id", containsInAnyOrder(
+            recommendedApproval.getId().toString(), recommendedRejection.getId().toString())));
+  }
+
+  @Test
+  void shouldExcludeCompletedFormsWhenFilteringByReviewOutcomeAndAdminResponsibleRole()
+      throws Exception {
+    Person reviewer = Person.builder().name("Re Viewer").role("REVIEWER").build();
+    ReviewOutcome approvalOutcome = ReviewOutcome.builder()
+        .outcome(Outcome.RECOMMEND_APPROVAL)
+        .outcomeComments("Meets the approval criteria")
+        .build();
+
+    LtftForm preApproved = createLtftForm(UNDER_REVIEW, DBC_1, null);
+    preApproved.setAssignedReviewer(reviewer, null);
+    preApproved.setReviewOutcome(approvalOutcome, null);
+
+    LtftForm approvedAfterPreApproval = createLtftForm(APPROVED, DBC_1, null);
+    approvedAfterPreApproval.setAssignedReviewer(reviewer, null);
+    approvedAfterPreApproval.setReviewOutcome(approvalOutcome, null);
+
+    template.insertAll(List.of(preApproved, approvedAfterPreApproval));
+
+    mockMvc.perform(get("/api/admin/ltft")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("reviewOutcome", Outcome.RECOMMEND_APPROVAL.name())
+            .param("responsibleRole", ResponsibleRole.ADMIN.name()))
+        .andExpect(status().isOk())
+        .andExpect(content().contentType(APPLICATION_JSON))
+        .andExpect(jsonPath("$.content", hasSize(1)))
+        .andExpect(jsonPath("$.content[0].id", is(preApproved.getId().toString())))
+        .andExpect(jsonPath("$.content[0].responsibleRole", is(ResponsibleRole.ADMIN.name())));
+
+    mockMvc.perform(get("/api/admin/ltft/count")
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .param("reviewOutcome", Outcome.RECOMMEND_APPROVAL.name())
+            .param("responsibleRole", ResponsibleRole.ADMIN.name()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(String.valueOf(1)));
+  }
+
   @ParameterizedTest
   @NullAndEmptySource
   void shouldReturnNoSummariesWhenNoLtfts(String statusFilter) throws Exception {
