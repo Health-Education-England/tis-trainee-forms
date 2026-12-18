@@ -16,7 +16,7 @@ application:
     publish-all-formr-partbs: "-"
     publish-all-ltfts: "-"
 
-mongock:
+flamingock:
   enabled: false
 
 spring:
