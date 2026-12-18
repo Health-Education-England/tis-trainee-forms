@@ -13,6 +13,8 @@ application:
       coj-received: ${local.sqs-path}/tis-trainee-forms-local-coj-received
       notification-event: ${local.sqs-path}/tis-trainee-forms-local-notification-event
       profile-move: ${local.sqs-path}/tis-trainee-forms-local-profile-move
+  mongock:
+    empty-origin-allowed: true
   schedules:
     publish-all-formr-partas: "-"
     publish-all-formr-partbs: "-"

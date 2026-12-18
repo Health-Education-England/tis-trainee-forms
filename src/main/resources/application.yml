@@ -35,9 +35,6 @@ logging:
     org.springframework.data: INFO
     uk.nhs.hee.tis.trainee.forms: INFO
 
-mongock:
-  migration-scan-package: uk.nhs.hee.tis.trainee.forms.migration
-
 sentry:
   dsn: ${SENTRY_DSN:}
   environment: ${application.environment}
