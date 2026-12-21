@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "uk.nhs.hee.tis.trainee"
-version = "0.87.0"
+version = "0.87.1"
 
 configurations {
   compileOnly {
@@ -45,7 +45,11 @@ dependencies {
   implementation(libs.mapstruct.core)
   annotationProcessor(libs.mapstruct.processor)
 
-  implementation(libs.bundles.mongock)
+  implementation(platform(libs.flamingock.bom))
+  implementation(libs.bundles.flamingock)
+
+  annotationProcessor(platform(libs.flamingock.bom))
+  annotationProcessor(libs.bundles.flamingock.processors)
 
   // Sentry reporting
   implementation(libs.sentry.core)
@@ -115,6 +119,7 @@ testing {
         implementation("org.testcontainers:localstack")
         implementation("org.testcontainers:mongodb")
         implementation("org.awaitility:awaitility")
+        implementation(libs.flamingock.springboot.test.support)
       }
 
       targets {

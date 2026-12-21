@@ -36,11 +36,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.google.common.base.Objects;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Month;
 import java.time.ZoneId;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -205,6 +205,6 @@ class PublishFormrPartaRefreshTest {
    * @return an ArgumentMatcher that matches DTOs with the given UUID.
    */
   private static ArgumentMatcher<FormRPartADto> hasId(UUID id) {
-    return dto -> Objects.equal(dto.getId(), id.toString());
+    return dto -> Objects.equals(dto.getId(), id.toString());
   }
 }
