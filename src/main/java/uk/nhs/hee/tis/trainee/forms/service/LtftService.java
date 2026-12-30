@@ -33,8 +33,8 @@ import static uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState.WITHDR
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.fge.jsonpatch.JsonPatch;
-import com.github.fge.jsonpatch.JsonPatchException;
+import com.flipkart.zjsonpatch.JsonPatch;
+import com.flipkart.zjsonpatch.JsonPatchApplicationException;
 import jakarta.annotation.Nullable;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -341,7 +341,7 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
             }
 
             return mapper.toDto(ltft);
-          } catch (JsonPatchException | JsonProcessingException e) {
+          } catch (JsonPatchApplicationException | JsonProcessingException e) {
             // Should not happen given validation and known JSON structures, inform caller anyway.
             throw new RuntimeException(e);
           }
@@ -352,16 +352,16 @@ public class LtftService extends AbstractAuditedFormService<LtftForm> {
    * Update an {@link LtftForm} content with the given patch.
    *
    * @param ltft  The LTFT form to apply the patch to.
-   * @param patch The patch to apply to the form.
+   * @param patch The JSON Patch operations array to apply to the form.
    * @return The patched form content.
-   * @throws JsonPatchException      If the patch could not be applied.
-   * @throws JsonProcessingException If the patch creates an invalid form.
+   * @throws JsonPatchApplicationException If the patch could not be applied.
+   * @throws JsonProcessingException       If the patch creates an invalid form.
    */
-  private FormPatchResultDto<LtftContent> patchLtftContent(LtftForm ltft, JsonPatch patch)
-      throws JsonPatchException, JsonProcessingException {
+  private FormPatchResultDto<LtftContent> patchLtftContent(LtftForm ltft, JsonNode patch)
+      throws JsonProcessingException {
     // Convert the entity to DTO for patching, as the client will base paths on the public DTO.
     LtftFormDto dto = mapper.toDto(ltft);
-    JsonNode patchedNode = patch.apply(objectMapper.convertValue(dto, JsonNode.class));
+    JsonNode patchedNode = JsonPatch.apply(patch, objectMapper.convertValue(dto, JsonNode.class));
     LtftFormDto patchedDto = objectMapper.treeToValue(patchedNode, LtftFormDto.class);
 
     // Read-only fields can not be reliably ignored when using the Update validation group so the

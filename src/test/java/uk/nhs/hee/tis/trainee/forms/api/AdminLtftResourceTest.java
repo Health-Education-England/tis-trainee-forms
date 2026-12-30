@@ -42,8 +42,8 @@ import static uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState.SUBMIT
 import static uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState.UNSUBMITTED;
 
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.github.fge.jsonpatch.JsonPatch;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +83,7 @@ class AdminLtftResourceTest {
     service = mock(LtftService.class);
     pdfService = mock(PdfService.class);
     jsonMapper = (JsonMapper) new JsonMapper().registerModule(new JavaTimeModule());
-    controller = new AdminLtftResource(service, pdfService, jsonMapper);
+    controller = new AdminLtftResource(service, pdfService);
   }
 
   @Test
@@ -232,7 +232,7 @@ class AdminLtftResourceTest {
   @Test
   void shouldThrowValidationExceptionWhenPatchIsEmpty() throws IOException {
     UUID id = UUID.randomUUID();
-    JsonPatch patch = JsonPatch.fromJson(jsonMapper.readTree("[]"));
+    ArrayNode patch = (ArrayNode) jsonMapper.readTree("[]");
     FormPatchDto formPatch = new FormPatchDto(patch, "reason1", "message1");
 
     when(service.applyAdminPatch(id, formPatch)).thenReturn(Optional.empty());
@@ -245,7 +245,7 @@ class AdminLtftResourceTest {
   @Test
   void shouldReturnBadRequestWhenPatchOpNotAllowed() throws IOException {
     UUID id = UUID.randomUUID();
-    JsonPatch patch = JsonPatch.fromJson(jsonMapper.readTree("""
+    ArrayNode patch = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "add",
@@ -253,7 +253,7 @@ class AdminLtftResourceTest {
             "value": 0.5
           }
         ]
-        """));
+        """);
     FormPatchDto formPatch = new FormPatchDto(patch, "reason1", "message1");
 
     when(service.applyAdminPatch(id, formPatch)).thenReturn(Optional.empty());
@@ -266,7 +266,7 @@ class AdminLtftResourceTest {
   @Test
   void shouldReturnBadRequestWhenPatchPathNotAllowed() throws IOException {
     UUID id = UUID.randomUUID();
-    JsonPatch patch = JsonPatch.fromJson(jsonMapper.readTree("""
+    ArrayNode patch = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -279,7 +279,7 @@ class AdminLtftResourceTest {
             "value": "new-ref_12345_001"
           }
         ]
-        """));
+        """);
     FormPatchDto formPatch = new FormPatchDto(patch, "reason1", "message1");
 
     when(service.applyAdminPatch(id, formPatch)).thenReturn(Optional.empty());
@@ -297,7 +297,7 @@ class AdminLtftResourceTest {
   void shouldReturnNotFoundWhenPatchFormNotFound(String path, String value)
       throws IOException, MethodArgumentNotValidException {
     UUID id = UUID.randomUUID();
-    JsonPatch patch = JsonPatch.fromJson(jsonMapper.readTree("""
+    ArrayNode patch = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -305,7 +305,7 @@ class AdminLtftResourceTest {
             "value": %s
           }
         ]
-        """.formatted(path, value)));
+        """.formatted(path, value));
     FormPatchDto formPatch = new FormPatchDto(patch, "reason1", "message1");
 
     when(service.applyAdminPatch(id, formPatch)).thenReturn(Optional.empty());
@@ -324,7 +324,7 @@ class AdminLtftResourceTest {
   void shouldReturnPatchedFormWhenFormFoundAndSingleOpValid(String path, String value)
       throws IOException, MethodArgumentNotValidException {
     UUID id = UUID.randomUUID();
-    JsonPatch patch = JsonPatch.fromJson(jsonMapper.readTree("""
+    ArrayNode patch = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -332,7 +332,7 @@ class AdminLtftResourceTest {
             "value": %s
           }
         ]
-        """.formatted(path, value)));
+        """.formatted(path, value));
     FormPatchDto formPatch = new FormPatchDto(patch, "reason1", "message1");
 
     LtftFormDto form = LtftFormDto.builder().id(UUID.randomUUID()).build();
@@ -348,7 +348,7 @@ class AdminLtftResourceTest {
   void shouldReturnPatchedFormWhenFormFoundAndMultipleOpsValid()
       throws IOException, MethodArgumentNotValidException {
     UUID id = UUID.randomUUID();
-    JsonPatch patch = JsonPatch.fromJson(jsonMapper.readTree("""
+    ArrayNode patch = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -361,7 +361,7 @@ class AdminLtftResourceTest {
             "value": 0.5
           }
         ]
-        """));
+        """);
     FormPatchDto formPatch = new FormPatchDto(patch, "reason1", "message1");
 
     LtftFormDto form = LtftFormDto.builder().id(UUID.randomUUID()).build();

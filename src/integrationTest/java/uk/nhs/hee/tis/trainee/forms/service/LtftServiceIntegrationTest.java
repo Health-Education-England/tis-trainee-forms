@@ -27,9 +27,8 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.github.fge.jsonpatch.JsonPatch;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.awspring.cloud.sns.core.SnsTemplate;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -541,7 +540,7 @@ class LtftServiceIntegrationTest {
   void shouldClearLegacyReviewStageWhenApplyingAdminPatch() throws Exception {
     UUID formId = underReviewFormWithLegacyReviewStage();
 
-    JsonNode patchNode = new ObjectMapper().readTree("""
+    ArrayNode patchNode = (ArrayNode) new ObjectMapper().readTree("""
         [
           {
             "op": "replace",
@@ -550,7 +549,7 @@ class LtftServiceIntegrationTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason", "message");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason", "message");
 
     Optional<LtftFormDto> result = service.applyAdminPatch(formId, formPatch);
 

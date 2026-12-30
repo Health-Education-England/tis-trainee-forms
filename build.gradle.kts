@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "uk.nhs.hee.tis.trainee"
-version = "0.87.1"
+version = "0.87.2"
 
 configurations {
   compileOnly {
@@ -60,7 +60,7 @@ dependencies {
   implementation("io.awspring.cloud:spring-cloud-aws-starter-sns")
 
   implementation("commons-beanutils:commons-beanutils:1.11.0")
-  implementation("com.github.java-json-tools:json-patch:1.13")
+  implementation("io.github.vishwakarma:zjsonpatch:0.6.4")
 
   // TODO: added to avoid refactoring after transitive dependency removed.
   implementation("commons-codec:commons-codec:1.22.0")

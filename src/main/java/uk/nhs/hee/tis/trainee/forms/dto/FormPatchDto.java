@@ -22,16 +22,22 @@
 
 package uk.nhs.hee.tis.trainee.forms.dto;
 
-import com.github.fge.jsonpatch.JsonPatch;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import jakarta.validation.constraints.NotNull;
+import uk.nhs.hee.tis.trainee.forms.annotations.ValidJsonPatch;
 
 /**
- * A wrapper for {@link com.github.fge.jsonpatch.JsonPatch} with additional metadata for updating
+ * A JSON Patch (RFC 6902) array, represented as a JSON node, with additional metadata for updating
  * forms.
+ *
+ * @param patch   The JSON Patch operations array.
+ * @param reason  The reason for the patch.
+ * @param message A message to accompany the patch.
  */
 public record FormPatchDto(
     @NotNull
-    JsonPatch patch,
+    @ValidJsonPatch
+    ArrayNode patch,
 
     @NotNull
     String reason,
