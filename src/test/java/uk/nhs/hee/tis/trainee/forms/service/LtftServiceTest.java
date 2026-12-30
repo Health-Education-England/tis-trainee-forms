@@ -61,11 +61,10 @@ import static uk.nhs.hee.tis.trainee.forms.service.LtftService.FORM_ATTRIBUTE_FO
 import static uk.nhs.hee.tis.trainee.forms.service.LtftService.FORM_ATTRIBUTE_TPD_STATUS;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.github.fge.jsonpatch.JsonPatch;
-import com.github.fge.jsonpatch.JsonPatchException;
+import com.flipkart.zjsonpatch.JsonPatchApplicationException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
@@ -1929,7 +1928,7 @@ class LtftServiceTest {
         .findByIdAndStatus_Current_StateNotInAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
             any(), any(), any())).thenReturn(Optional.empty());
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -1938,7 +1937,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     Optional<LtftFormDto> patchedForm = service.applyAdminPatch(ID, formPatch);
 
@@ -1985,7 +1984,7 @@ class LtftServiceTest {
         .findByIdAndStatus_Current_StateNotInAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
             any(), any(), any())).thenReturn(Optional.of(entity));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -1994,7 +1993,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     Optional<LtftFormDto> patchedForm = service.applyAdminPatch(ID, formPatch);
 
@@ -2013,7 +2012,7 @@ class LtftServiceTest {
         .findByIdAndStatus_Current_StateNotInAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
             any(), any(), any())).thenReturn(Optional.of(entity));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2022,12 +2021,13 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     RuntimeException exception = assertThrows(RuntimeException.class,
         () -> service.applyAdminPatch(ID, formPatch));
 
-    assertThat("Unexpected exception.", exception.getCause(), instanceOf(JsonPatchException.class));
+    assertThat("Unexpected exception.", exception.getCause(),
+        instanceOf(JsonPatchApplicationException.class));
     verify(repository, never()).save(any());
   }
 
@@ -2042,7 +2042,7 @@ class LtftServiceTest {
         .findByIdAndStatus_Current_StateNotInAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
             any(), any(), any())).thenReturn(Optional.of(entity));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "add",
@@ -2051,7 +2051,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     RuntimeException exception = assertThrows(RuntimeException.class,
         () -> service.applyAdminPatch(ID, formPatch));
@@ -2072,7 +2072,7 @@ class LtftServiceTest {
         .findByIdAndStatus_Current_StateNotInAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
             any(), any(), any())).thenReturn(Optional.of(entity));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2081,7 +2081,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     when(validator.validate(any())).thenReturn(Set.of(mock(ConstraintViolation.class)));
 
@@ -2103,7 +2103,7 @@ class LtftServiceTest {
             any(), any(), any())).thenReturn(Optional.of(entity));
     when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2112,7 +2112,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     Optional<LtftFormDto> optionalForm = service.applyAdminPatch(ID, formPatch);
 
@@ -2160,7 +2160,7 @@ class LtftServiceTest {
             any(), any(), any())).thenReturn(Optional.of(entity));
     when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2169,7 +2169,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     Optional<LtftFormDto> optionalForm = service.applyAdminPatch(ID, formPatch);
 
@@ -2225,7 +2225,7 @@ class LtftServiceTest {
             any(), any(), any())).thenReturn(Optional.of(entity));
     when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2234,8 +2234,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch
-        = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     Optional<LtftFormDto> optionalForm = service.applyAdminPatch(ID, formPatch);
 
@@ -2263,7 +2262,7 @@ class LtftServiceTest {
             any(), any(), any())).thenReturn(Optional.of(entity));
     when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2272,7 +2271,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     Optional<LtftFormDto> optionalForm = service.applyAdminPatch(ID, formPatch);
 
@@ -2295,7 +2294,7 @@ class LtftServiceTest {
             any(), any(), any())).thenReturn(Optional.of(entity));
     when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2304,7 +2303,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     service.applyAdminPatch(ID, formPatch);
 
@@ -2345,7 +2344,7 @@ class LtftServiceTest {
         .findByIdAndStatus_Current_StateNotInAndContent_ProgrammeMembership_DesignatedBodyCodeIn(
             any(), any(), any())).thenReturn(Optional.of(entity));
 
-    JsonNode patchNode = jsonMapper.readTree("""
+    ArrayNode patchNode = (ArrayNode) jsonMapper.readTree("""
         [
           {
             "op": "replace",
@@ -2354,7 +2353,7 @@ class LtftServiceTest {
           }
         ]
         """);
-    FormPatchDto formPatch = new FormPatchDto(JsonPatch.fromJson(patchNode), "reason1", "message1");
+    FormPatchDto formPatch = new FormPatchDto(patchNode, "reason1", "message1");
 
     Optional<LtftFormDto> optionalForm = service.applyAdminPatch(ID, formPatch);
 

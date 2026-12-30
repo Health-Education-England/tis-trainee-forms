@@ -396,6 +396,35 @@ class AdminLtftResourceIntegrationTest {
   }
 
   @ParameterizedTest
+  @CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+      `{ "op": "replace", "path": "/change/wte" }` | missing 'value' field
+      `{ "path": "/change/wte", "value": 0.5 }`    | missing 'op' field
+      """)
+  void shouldReturnBadRequestPatchingWhenPatchOpMalformed(String operation, String missingField)
+      throws Exception {
+    UUID formId = UUID.randomUUID();
+    String formPatch = """
+        {
+          "patch": [%s],
+          "reason": "reason1",
+          "message": "message1"
+        }
+        """.formatted(operation);
+
+    mockMvc.perform(request(PATCH, "/api/admin/ltft/{id}", formId)
+            .with(TestJwtUtil.createAdminToken(List.of(DBC_1), REQUIRED_ROLES))
+            .contentType(APPLICATION_JSON)
+            .content(formPatch))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.title", is("Validation failure")))
+        .andExpect(jsonPath("$.properties.errors", hasSize(1)))
+        .andExpect(jsonPath("$.properties.errors[0].pointer", is("#/patch")))
+        .andExpect(jsonPath("$.properties.errors[0].detail",
+            is("Invalid JSON Patch payload (%s)".formatted(missingField))));
+  }
+
+  @ParameterizedTest
   @CsvSource(delimiter = '|', textBlock = """
       GET | /api/admin/ltft/{id}
       PUT | /api/admin/ltft/{id}/approve

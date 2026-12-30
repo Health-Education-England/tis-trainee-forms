@@ -26,7 +26,6 @@ import static uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState.REJECT
 import static uk.nhs.hee.tis.trainee.forms.dto.enumeration.LifecycleState.UNSUBMITTED;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -80,19 +79,16 @@ public class AdminLtftResource {
 
   private final LtftService service;
   private final PdfService pdfService;
-  private final ObjectMapper objectMapper;
 
   /**
    * Construct the controller.
    *
-   * @param service      The LTFT service for accessing LTFT functionality.
-   * @param pdfService   The PDF service for generating PDFs.
-   * @param objectMapper The mapper for handling JSON conversion.
+   * @param service    The LTFT service for accessing LTFT functionality.
+   * @param pdfService The PDF service for generating PDFs.
    */
-  public AdminLtftResource(LtftService service, PdfService pdfService, ObjectMapper objectMapper) {
+  public AdminLtftResource(LtftService service, PdfService pdfService) {
     this.service = service;
     this.pdfService = pdfService;
-    this.objectMapper = objectMapper;
   }
 
   /**
@@ -175,7 +171,7 @@ public class AdminLtftResource {
       @Valid @RequestBody FormPatchDto formPatch)
       throws MethodArgumentNotValidException {
     log.info("LTFT patch requested by admin for LTFT '{}'", id);
-    ArrayNode patchJson = objectMapper.convertValue(formPatch.patch(), ArrayNode.class);
+    ArrayNode patchJson = formPatch.patch();
     BeanPropertyBindingResult validationResult = new BeanPropertyBindingResult(formPatch,
         "formPatch");
 
